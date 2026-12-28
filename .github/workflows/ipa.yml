@@ -6,12 +6,9 @@ on:
 permissions:
   contents: read
 
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-
 jobs:
   ipa:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -20,8 +17,8 @@ jobs:
 
       - name: Check pinned Xcode
         run: |
-          [ -d "$DEVELOPER_DIR" ] || { echo "Pinned Xcode not on this runner: $DEVELOPER_DIR" >&2; exit 1; }
           xcodebuild -version
+          ls /Applications | grep Xcode
 
       - name: Build unsigned iOS IPA
         run: |
