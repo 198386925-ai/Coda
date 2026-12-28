@@ -33,7 +33,7 @@ enum LibraryPlaylistOrder {
 
 /// How the library lays out its playlists; the user picks it on the page.
 enum LibraryPlaylistLayout: String, CaseIterable, Identifiable {
-    /// Every platform's lists in one grid.
+    /// Every platform's lists in one horizontally scrolling row.
     case merged
     /// One horizontally scrolling row per platform.
     case byPlatform
@@ -44,14 +44,14 @@ enum LibraryPlaylistLayout: String, CaseIterable, Identifiable {
 
     var title: LocalizedStringKey {
         switch self {
-        case .merged: "合并显示"
+        case .merged: "单行横排"
         case .byPlatform: "按平台分组"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .merged: "square.grid.2x2"
+        case .merged: "rectangle.stack"
         case .byPlatform: "rectangle.grid.1x2"
         }
     }
@@ -110,7 +110,7 @@ struct LibraryPlaylistEntry: Identifiable {
     var id: String { "\(provider.rawValue):\(playlist.id)" }
 }
 
-/// Every signed-in platform's playlists, in one grid or one shelf per platform as the
+/// Every signed-in platform's playlists, in one row or one shelf per platform as the
 /// user chooses, under a row that reorders them and creates a new one on a chosen platform.
 struct AggregateLibrarySections: View {
     @EnvironmentObject private var account: AccountStore
@@ -149,18 +149,15 @@ struct AggregateLibrarySections: View {
                 } else if entries.isEmpty {
                     emptyState
                 } else {
-                    CardGrid {
-                        ForEach(entries) { entry in
-                            Button { openDestination(.playlist(entry.playlist.id)) } label: {
-                                // The platform icon and song count share the cover's corner mark.
-                                PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
-                                                  badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
-                            }
-                            .buttonStyle(.interactiveCard)
-                            .contextMenu { playlistMenu(entry) }
+                    HomeCoverShelf(items: entries, cardWidth: Theme.Layout.cardSize, rows: 1) { entry in
+                        Button { openDestination(.playlist(entry.playlist.id)) } label: {
+                            // The platform icon and song count share the cover's corner mark.
+                            PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
+                                              badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
                         }
+                        .buttonStyle(.interactiveCard)
+                        .contextMenu { playlistMenu(entry) }
                     }
-                    .padding(.horizontal, inset)
                 }
             }
             .alert("重命名歌单", isPresented: Binding(get: { renaming != nil },
@@ -418,7 +415,7 @@ struct AggregateLibrarySections: View {
         .aboveHorizontalScroller()
     }
 
-    /// The order of the playlists, and whether they show as one grid or one shelf per platform.
+    /// The order of the playlists, and whether they show as one row or one shelf per platform.
     private func sortMenu(count: Int) -> some View {
         Menu {
             Picker("显示方式", selection: $layout) {
