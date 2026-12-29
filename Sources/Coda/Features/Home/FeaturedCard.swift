@@ -3,7 +3,7 @@ import SwiftUI
 /// A tall editorial card: a cover whose lower edge melts into a text area.
 struct FeaturedCard: View {
     static let width: CGFloat = 250
-    static let height: CGFloat = 334
+    static let height: CGFloat = 250
 
     let provider: MusicProvider
     let coverURL: URL?
