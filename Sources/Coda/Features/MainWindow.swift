@@ -74,8 +74,8 @@ struct MainWindow: View {
 #endif
     @State private var destinationRouter = DestinationRouter()
     @State private var loginRouter = ActionRouter()
-    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .library: ActionRouter()]
-    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .library: TabVisibility()]
+    @State private var popRouters: [IOSTab: ActionRouter] = [.home: ActionRouter(), .search: ActionRouter(), .mode: ActionRouter(), .find: ActionRouter(), .library: ActionRouter()]
+    @State private var tabVisibility: [IOSTab: TabVisibility] = [.home: TabVisibility(), .search: TabVisibility(), .mode: TabVisibility(), .find: TabVisibility(), .library: TabVisibility()]
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -121,6 +121,8 @@ struct MainWindow: View {
     @State private var slideCount = 0
     @State private var homePath: [Destination] = []
     @State private var searchPath: [Destination] = []
+    @State private var modePath: [Destination] = []
+    @State private var findPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var searchFocusRequested = false
     @State private var showLogin = false
@@ -140,12 +142,20 @@ struct MainWindow: View {
         switch tab {
         case .home: return $homePath
         case .search: return $searchPath
+        case .mode: return $modePath
+        case .find: return $findPath
         case .library: return $libraryPath
         }
     }
 
     private static func order(of tab: IOSTab) -> Int {
-        IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
+        switch tab {
+        case .home: return 0
+        case .search: return 1
+        case .mode: return 2
+        case .library: return 3
+        case .find: return 4
+        }
     }
 
     private var compactTabSelection: Binding<IOSTab> {
@@ -204,6 +214,8 @@ struct MainWindow: View {
             .onChange(of: accountSession.sessionRevision) { _ in
                 homePath = []
                 searchPath = []
+                modePath = []
+                findPath = []
                 libraryPath = []
                 selectedTab = .home
                 pagerTab = .home
@@ -508,6 +520,10 @@ struct MainWindow: View {
                 tabPage(.search, width: size.width) {
                     SearchView(query: "", focusRequested: $searchFocusRequested).id(accountSession.sessionRevision)
                 }
+                tabPage(.mode, width: size.width) { ListeningModeView() }
+                tabPage(.find, width: size.width) {
+                    SearchView(query: "", focusRequested: $searchFocusRequested).id(accountSession.sessionRevision)
+                }
                 tabPage(.library, width: size.width) { LibraryView(showLogin: $showLogin) }
             }
             // iPad pages fill their window, which already hides a tab pushed
@@ -609,6 +625,8 @@ struct MainWindow: View {
         let scrollSection: SidebarItem = switch tab {
         case .home: .home
         case .search: .search
+        case .mode: .home
+        case .find: .search
         case .library: .account
         }
         return NavigationStack(path: path) {
@@ -778,6 +796,8 @@ struct MainWindow: View {
         switch tab {
         case .home: homePath = []
         case .search: searchPath = []
+        case .mode: modePath = []
+        case .find: findPath = []
         case .library: libraryPath = []
         }
     }
