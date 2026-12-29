@@ -1097,7 +1097,7 @@ public struct IOSMainWindow: View {
     @available(iOS 26.0, *)
     private var iOS26TabInterface: some View {
         iOS26TabView
-            .tabBarMinimizeBehavior(.never)
+            .tabBarMinimizeBehavior(.onScrollDown)
             // Turned, the tab bar gives way to `LandscapeChromeBar`. Neither is done with
             // modifiers on the tabs themselves (`.toolbar(_:for: .tabBar)`,
             // `.safeAreaInset`): with those in place the bar's bottom accessory stopped
@@ -1118,7 +1118,7 @@ public struct IOSMainWindow: View {
             Tab("探索", systemImage: "safari", value: .search) {
                 tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
             }
-            Tab("模式", systemImage: "waveform", value: .mode) {
+            Tab("模式", systemImage: "wave.3.right.circle", value: .mode) {
                 tabStack(.mode) { ListeningModeView() }
             }
             Tab(value: .library) {
