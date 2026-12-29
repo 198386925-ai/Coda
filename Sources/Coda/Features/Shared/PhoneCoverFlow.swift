@@ -366,7 +366,7 @@ struct CoverFlowOverlay: View {
 
     private func title(of page: Page) -> String {
         switch page {
-        case .playlists: return String(localized: "音乐库")
+        case .playlists: return String(localized: "我的")
         case .albums: return String(localized: "我的收藏")
         case .songs: return songs(of: page)?.title ?? ""
         }
