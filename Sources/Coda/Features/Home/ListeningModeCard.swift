@@ -13,6 +13,7 @@ struct ListeningModeCard: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.title == rhs.title && lhs.mode == rhs.mode && lhs.icon == rhs.icon && lhs.status == rhs.status
+            && lhs.flexible == rhs.flexible
     }
 
     static let side: CGFloat = 104
@@ -22,6 +23,8 @@ struct ListeningModeCard: View, Equatable {
     let mode: String
     let icon: Image
     let status: Status
+    /// Grid cells size the card to the column width.
+    var flexible = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
@@ -29,14 +32,21 @@ struct ListeningModeCard: View, Equatable {
     private var isCurrent: Bool { if case .current = status { return true } else { return false } }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        let side = Self.side * scale
+        if flexible {
+            GeometryReader { geo in card(side: geo.size.width) }
+                .aspectRatio(1, contentMode: .fit)
+        } else {
+            card(side: Self.side * scale)
+        }
+    }
 
-        Button(action: action) {
+    private func card(side: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        return Button(action: action) {
             face(side: side, shape: shape)
                 // Outside the flattened face: the spinner is a UIKit view,
                 // which a drawing group cannot draw.
-                .overlay(alignment: .topTrailing) { indicator.padding(13 * scale) }
+                .overlay(alignment: .topTrailing) { indicator.padding(13 * side / Self.side) }
                 .contentShape(shape)
         }
         #if os(macOS)
@@ -59,7 +69,8 @@ struct ListeningModeCard: View, Equatable {
     /// scrolling at once, many of them under the iPad's blurred sidebar, made
     /// the shelf drop frames.
     private func face(side: CGFloat, shape: RoundedRectangle) -> some View {
-        ZStack(alignment: .bottomLeading) {
+        let ratio = side / Self.side
+        return ZStack(alignment: .bottomLeading) {
             ListeningModeBackdrop.image(of: mode)
                 .resizable()
                 .interpolation(.high)
@@ -68,19 +79,19 @@ struct ListeningModeCard: View, Equatable {
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 34 * scale, height: 34 * scale)
+                .frame(width: 34 * ratio, height: 34 * ratio)
                 .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
-                .padding(11 * scale)
+                .padding(11 * ratio)
                 .frame(width: side, height: side, alignment: .topLeading)
                 .accessibilityHidden(true)
             Text(title)
-                .font(.system(size: 14 * scale, weight: .semibold))
+                .font(.system(size: 14 * ratio, weight: .semibold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
                 .multilineTextAlignment(.leading)
                 .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
-                .padding(.horizontal, 12 * scale)
-                .padding(.bottom, 11 * scale)
+                .padding(.horizontal, 12 * ratio)
+                .padding(.bottom, 11 * ratio)
         }
         .foregroundStyle(.white)
         .frame(width: side, height: side)
