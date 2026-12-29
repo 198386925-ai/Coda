@@ -8,9 +8,7 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -19,8 +17,10 @@ jobs:
 
       - name: Check pinned Xcode
         run: |
-          xcodebuild -version
           ls /Applications | grep Xcode
+          export DEVELOPER_DIR=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
 
       - name: Build unsigned iOS IPA
         run: |
