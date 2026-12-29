@@ -44,14 +44,14 @@ enum LibraryPlaylistLayout: String, CaseIterable, Identifiable {
 
     var title: LocalizedStringKey {
         switch self {
-        case .merged: "单行横排"
+        case .merged: "全部歌单"
         case .byPlatform: "按平台分组"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .merged: "rectangle.stack"
+        case .merged: "list.bullet"
         case .byPlatform: "rectangle.grid.1x2"
         }
     }
@@ -149,15 +149,7 @@ struct AggregateLibrarySections: View {
                 } else if entries.isEmpty {
                     emptyState
                 } else {
-                    HomeCoverShelf(items: entries, cardWidth: Theme.Layout.cardSize, rows: 1) { entry in
-                        Button { openDestination(.playlist(entry.playlist.id)) } label: {
-                            // The platform icon and song count share the cover's corner mark.
-                            PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
-                                              badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
-                        }
-                        .buttonStyle(.interactiveCard)
-                        .contextMenu { playlistMenu(entry) }
-                    }
+                    playlistRows(entries)
                 }
             }
             .alert("重命名歌单", isPresented: Binding(get: { renaming != nil },
@@ -196,6 +188,49 @@ struct AggregateLibrarySections: View {
         }
     }
 
+
+    /// One playlist per row: cover on the left, name beside it.
+    private func playlistRows(_ entries: [LibraryPlaylistEntry]) -> some View {
+        VStack(spacing: Theme.Spacing.small) {
+            ForEach(entries) { entry in
+                Button { openDestination(.playlist(entry.playlist.id)) } label: {
+                    HStack(spacing: Theme.Spacing.component) {
+                        CachedAsyncImage(url: entry.playlist.coverURL?.resizedImageURL(128))
+                            .frame(width: 54, height: 54)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
+                            )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.playlist.name)
+                                .font(Theme.Typography.cardTitle)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(showsPlatformBadges
+                                 ? "\(entry.provider.name) · \(String(localized: "\(entry.playlist.trackCount) 首"))"
+                                 : String(localized: "\(entry.playlist.trackCount) 首"))
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(Theme.Spacing.control)
+                    .background(.primary.opacity(0.04),
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.interactiveCard)
+                .contextMenu { playlistMenu(entry) }
+            }
+        }
+        .padding(.horizontal, inset)
+    }
+
     // MARK: - By platform
 
     /// One shelf per signed-in platform, keeping the user's order within each.
@@ -231,14 +266,7 @@ struct AggregateLibrarySections: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, minHeight: 120)
             } else {
-                HomeCoverShelf(items: entries, cardWidth: Theme.Layout.cardSize, rows: 1) { entry in
-                    Button { openDestination(.playlist(entry.playlist.id)) } label: {
-                        PlaylistCoverCard(playlist: entry.playlist, badge: entry.provider,
-                                          badgeLabel: String(localized: "\(entry.playlist.trackCount) 首"))
-                    }
-                    .buttonStyle(.interactiveCard)
-                    .contextMenu { playlistMenu(entry) }
-                }
+                playlistRows(entries)
                 if let error {
                     HStack(spacing: Theme.Spacing.small) {
                         Text(error).lineLimit(2).foregroundStyle(.secondary)
