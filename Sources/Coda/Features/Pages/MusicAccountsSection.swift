@@ -200,7 +200,7 @@ struct MusicAccountsSection: View {
     private func cardButton(_ identity: AccountCardIdentity, isOn: Bool, entry: AccountCardEntry,
                             action: @escaping () -> Void) -> some View {
         Button { if !isReordering { action() } } label: {
-            SwitcherCard(identity: identity, isOn: isOn, isReordering: showsOwnGrip)
+            SwitcherCard(identity: identity, isOn: isOn, isReordering: showsOwnGrip, cornerRadius: 0)
         }
         .buttonStyle(SwitcherCardButtonStyle())
         .opacity(dragging == entry.id ? 0.8 : 1)
