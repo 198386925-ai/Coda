@@ -1130,7 +1130,7 @@ public struct IOSMainWindow: View {
                     Image(uiImage: LibraryStackIcon.tabBarImage)
                 }
             }
-            Tab(role: .search, value: .find) {
+            Tab(value: .find, role: .search) {
                 tabStack(.find) { SearchView(query: "").id(account.sessionRevision) }
             }
         }
