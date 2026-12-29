@@ -47,10 +47,12 @@ struct SwitcherCard: View {
     let isOn: Bool
     /// Shows a reorder grip in place of the on/off mark.
     var isReordering = false
+    /// Settings account cards are square-cornered; the sidebar keeps 16.
+    var cornerRadius: CGFloat = 16
 
     private static let avatarSize: CGFloat = 40
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
 
     private var background: MusicAccountCardBackground.Style {
         isOn ? .flowing(identity.provider) : .muted(identity.provider)
