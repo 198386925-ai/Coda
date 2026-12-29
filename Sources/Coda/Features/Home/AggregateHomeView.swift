@@ -656,7 +656,7 @@ struct ListeningModeView: View {
                 ForEach(model.homes.filter { $0.provider.homeModules.contains(.scenes) }) { home in
                     VStack(alignment: .leading, spacing: HomeLayout.headerSpacing) {
                         AggregateSectionHeader(provider: home.provider, title: String(localized: "听歌模式"))
-                        QishuiScenesModule(scenes: home.scenes, isLoading: home.isLoadingScenes)
+                        QishuiScenesModule(scenes: home.scenes, isLoading: home.isLoadingScenes, grid: true)
                     }
                 }
                 PlayerClearanceSpacer()
