@@ -271,7 +271,7 @@ private struct AggregateSection: Identifiable, Equatable {
                 content = tracks.isEmpty ? nil : .songs(tracks, title: String(localized: "根据你喜爱的歌曲推荐"),
                                                         page: .liked(home.provider))
             case .scenes:
-                content = .scenes(home.scenes, isLoading: home.isLoadingScenes)
+                content = nil // Listening modes live in their own tab now.
             case .albums:
                 content = home.albums.isEmpty ? nil : .albums(home.albums)
             case .artists:
@@ -639,5 +639,35 @@ private struct AggregateSongsPage: View {
                 .accessibilityLabel("更多操作")
             }
         }
+    }
+}
+
+
+/// The 模式 tab: Qishui listening modes, moved off the recommendation page.
+struct ListeningModeView: View {
+    private var phoneLayout = PhonePageLayout()
+    @Environment(\.colorScheme) private var colorScheme
+    @StateObject private var model = AggregateHomeModel.shared
+
+    var body: some View {
+        ScenePreservingScrollView {
+            VStack(alignment: .leading, spacing: HomeLayout.sectionSpacing) {
+                AppTabRootTitleHeader(pageGapBelow: HomeLayout.sectionSpacing + 8)
+                ForEach(model.homes.filter { $0.provider.homeModules.contains(.scenes) }) { home in
+                    VStack(alignment: .leading, spacing: HomeLayout.headerSpacing) {
+                        AggregateSectionHeader(provider: home.provider, title: String(localized: "听歌模式"))
+                        QishuiScenesModule(scenes: home.scenes, isLoading: home.isLoadingScenes)
+                    }
+                }
+                PlayerClearanceSpacer()
+            }
+            .pageHeaderTopPadding(phoneLayout.contentInset - 8)
+            .appTabRootTitleLift(pageTopPadding: phoneLayout.contentInset - 8)
+            .padding(.bottom, phoneLayout.contentInset - 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.LikedMusic.background(colorScheme))
+        .appTabRootNavigationTitle(String(localized: "模式"))
+        .task { model.sync(); await model.load(force: false) }
     }
 }
