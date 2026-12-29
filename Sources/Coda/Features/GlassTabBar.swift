@@ -2,7 +2,7 @@ import QuartzCore
 import SwiftUI
 
 enum IOSTab: Hashable {
-    case home, search, library
+    case home, search, mode, library, find
 }
 
 extension IOSTab {
@@ -10,7 +10,8 @@ extension IOSTab {
     static let barItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .search, title: "探索", icon: "safari"),
-        .init(tab: .library, title: "音乐库", icon: NavigationSymbol.library),
+        .init(tab: .mode, title: "模式", icon: "waveform"),
+        .init(tab: .library, title: "我的", icon: NavigationSymbol.library),
     ]
 }
 
@@ -90,6 +91,27 @@ struct GlassTabBar: View {
     }
 
     var body: some View {
+        HStack(spacing: 8) {
+            capsule
+            Button {
+                if selection == .find { onReselect(.find) }
+                else { withAnimation(settle) { selection = .find } }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(selection == .find ? Theme.accent : Color.primary.opacity(0.8))
+                    .frame(width: contentHeight + innerInset * 2, height: contentHeight + innerInset * 2)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜索")
+            .accessibilityAddTraits(selection == .find ? .isSelected : [])
+            .blocksTouchPassThrough(in: Circle())
+            .modifier(FloatingGlassSurface(shape: Circle(), interactive: true))
+        }
+    }
+
+    private var capsule: some View {
         GeometryReader { geo in
             let count = max(items.count, 1)
             let cellW = max(geo.size.width, 1) / CGFloat(count)
@@ -100,9 +122,11 @@ struct GlassTabBar: View {
                 : restX
 
             ZStack(alignment: .leading) {
+                if items.contains(where: { $0.tab == selection }) {
                 selectionPill
                     .frame(width: cellW - 8, height: contentHeight)
                     .position(x: pillX, y: geo.size.height / 2)
+                }
 
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Button {
@@ -125,6 +149,7 @@ struct GlassTabBar: View {
         .blocksTouchPassThrough(in: Capsule())
         .modifier(LegacyTabSurface())
     }
+
 
     private func itemLabel(_ item: GlassTabBar.Item) -> some View {
         TabBarItemLabel(title: Text(item.title), icon: item.icon, isSelected: selection == item.tab)
@@ -376,13 +401,15 @@ enum LandscapeShortcut: Hashable {
     case tab(IOSTab)
     case library(Destination)
 
-    static let leading: [LandscapeShortcut] = [.tab(.home), .tab(.search), .tab(.library)]
+    static let leading: [LandscapeShortcut] = [.tab(.home), .tab(.search), .tab(.mode), .tab(.library), .tab(.find)]
     static let trailing: [LandscapeShortcut] = [.library(.cloud), .library(.recents), .library(.downloaded), .library(.collections)]
 
     var icon: String {
         switch self {
         case .tab(.home): return "house"
         case .tab(.search): return "safari"
+        case .tab(.mode): return "waveform"
+        case .tab(.find): return "magnifyingglass"
         case .tab(.library): return NavigationSymbol.library
         case .library(.cloud): return "icloud"
         case .library(.recents): return "clock"
@@ -395,7 +422,9 @@ enum LandscapeShortcut: Hashable {
         switch self {
         case .tab(.home): return String(localized: "推荐")
         case .tab(.search): return String(localized: "探索")
-        case .tab(.library): return String(localized: "音乐库")
+        case .tab(.mode): return String(localized: "模式")
+        case .tab(.find): return String(localized: "搜索")
+        case .tab(.library): return String(localized: "我的")
         case .library(.cloud): return String(localized: "云盘")
         case .library(.recents): return String(localized: "最近")
         case .library(.downloaded): return String(localized: "下载")
