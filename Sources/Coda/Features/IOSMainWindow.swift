@@ -843,6 +843,8 @@ public struct IOSMainWindow: View {
     @State private var showLogin = false
     @State private var homePath: [Destination] = []
     @State private var searchPath: [Destination] = []
+    @State private var modePath: [Destination] = []
+    @State private var findPath: [Destination] = []
     @State private var libraryPath: [Destination] = []
     @State private var iPadPath: [Destination] = []
 
@@ -870,7 +872,7 @@ public struct IOSMainWindow: View {
             .environmentObject(player)
             .environmentObject(account)
         .onChange(of: account.sessionRevision) { _ in
-            homePath = []; searchPath = []; libraryPath = []; iPadPath = []
+            homePath = []; searchPath = []; modePath = []; findPath = []; libraryPath = []; iPadPath = []
         }
             .environmentObject(settings)
             .environmentObject(toasts)
@@ -1116,14 +1118,20 @@ public struct IOSMainWindow: View {
             Tab("探索", systemImage: "safari", value: .search) {
                 tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
             }
+            Tab("模式", systemImage: "waveform", value: .mode) {
+                tabStack(.mode) { ListeningModeView() }
+            }
             Tab(value: .library) {
                 tabStack(.library) { LibraryView(showLogin: $showLogin) }
             } label: {
                 Label {
-                    Text("音乐库")
+                    Text("我的")
                 } icon: {
                     Image(uiImage: LibraryStackIcon.tabBarImage)
                 }
+            }
+            Tab(role: .search, value: .find) {
+                tabStack(.find) { SearchView(query: "").id(account.sessionRevision) }
             }
         }
         // A tap on the bar goes through `tabSelection`, so it still pushes the pages;
@@ -1145,6 +1153,8 @@ public struct IOSMainWindow: View {
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
                     page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.mode, width: width) { tabStack(.mode) { ListeningModeView() } }
+                    page(.find, width: width) { tabStack(.find) { SearchView(query: "").id(account.sessionRevision) } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
@@ -1232,7 +1242,13 @@ public struct IOSMainWindow: View {
     }
 
     private static func order(of tab: IOSTab) -> Int {
-        IOSTab.barItems.firstIndex { $0.tab == tab } ?? 0
+        switch tab {
+        case .home: return 0
+        case .search: return 1
+        case .mode: return 2
+        case .library: return 3
+        case .find: return 4
+        }
     }
 
     /// Landscape Cover Flow comes in from the side the next page does, and leaves towards
@@ -1309,6 +1325,8 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: homePath = []
         case .search: searchPath = []
+        case .mode: modePath = []
+        case .find: findPath = []
         case .library: libraryPath = []
         }
     }
@@ -1365,6 +1383,8 @@ public struct IOSMainWindow: View {
         switch tab {
         case .home: return $homePath
         case .search: return $searchPath
+        case .mode: return $modePath
+        case .find: return $findPath
         case .library: return $libraryPath
         }
     }
