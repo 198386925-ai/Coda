@@ -8,6 +8,8 @@ import CoreGraphics
 struct QishuiScenesModule: View {
     let scenes: [QishuiListeningScene]
     let isLoading: Bool
+    /// The 模式 tab: four columns scrolling down, every scene shown.
+    var grid = false
     #if os(macOS)
     @State private var modeIcons: [String: CGImage] = ListeningModeIcons.cachedThumbnails ?? [:]
     #endif
@@ -15,14 +17,14 @@ struct QishuiScenesModule: View {
     var body: some View {
         let shown = scenes.isEmpty ? QishuiListeningScene.preferences : scenes
         #if os(macOS)
-        QishuiSceneShelf(scenes: shown, isLoading: isLoading, modeIcons: modeIcons)
+        QishuiSceneShelf(scenes: shown, isLoading: isLoading, grid: grid, modeIcons: modeIcons)
             .task {
                 guard modeIcons.isEmpty else { return }
                 let icons = await ListeningModeIcons.loadThumbnails()
                 if !Task.isCancelled { modeIcons = icons }
             }
         #else
-        QishuiSceneShelf(scenes: shown, isLoading: isLoading)
+        QishuiSceneShelf(scenes: shown, isLoading: isLoading, grid: grid)
         #endif
     }
 }
@@ -36,6 +38,7 @@ private struct QishuiSceneShelf: View {
 
     let scenes: [QishuiListeningScene]
     let isLoading: Bool
+    var grid = false
     #if os(macOS)
     let modeIcons: [String: CGImage]
     #endif
@@ -58,13 +61,37 @@ private struct QishuiSceneShelf: View {
         Group {
             // A container of its own: placeholders sharing the lazy stack of the
             // cards were kept in the places of columns that had arrived.
-            if isLoading { loadingShelf } else { shelf }
+            if grid { gridBody } else if isLoading { loadingShelf } else { shelf }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("qishuiListeningModes")
         .onReceive(player.$pendingQishuiScene.combineLatest(player.$source, player.$isPlaying)
             .map { pending, source, isPlaying in Self.playback(pending: pending, source: source, isPlaying: isPlaying) }
             .removeDuplicates()) { playback = $0 }
+    }
+
+    private var gridBody: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: 4),
+                  spacing: Self.spacing) {
+            if isLoading && scenes.isEmpty {
+                ForEach(0..<20, id: \.self) { _ in
+                    SkeletonView(cornerRadius: ListeningModeCard.cornerRadius)
+                        .aspectRatio(1, contentMode: .fit)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                ForEach(scenes) { scene in
+                    ListeningModeCard(title: scene.title, mode: scene.mode,
+                                      icon: modeIcon(for: scene.mode),
+                                      status: status(of: scene),
+                                      flexible: true) {
+                        player.playQishuiScene(scene)
+                    }
+                    .equatable()
+                }
+            }
+        }
+        .padding(.horizontal, Theme.Layout.contentInset)
     }
 
     private var shelf: some View {
