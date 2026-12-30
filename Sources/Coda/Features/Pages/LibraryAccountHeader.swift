@@ -61,19 +61,49 @@ struct LibraryAccountHeader: View {
     private var isWide: Bool { width >= Self.wideWidth }
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.component) {
-            LibraryAvatarStack(entries: entries, side: Self.height, fansOut: isWide)
-            VStack(alignment: .leading, spacing: 0) {
-                platformLine
-                Spacer(minLength: 2)
-                nameLine
-                Spacer(minLength: 2)
-                shortcuts
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        VStack(spacing: 8) {
+            LibraryAvatarStack(entries: entries, side: 72, fansOut: false)
+            nameLine
+            platformLine
+            shortcutRow
+                .padding(.top, 8)
         }
-        .frame(height: Self.height)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+    }
+
+    /// Five round shortcuts with labels under them; extras keep their place.
+    private var shortcutRow: some View {
+        HStack(alignment: .top, spacing: 0) {
+            shortcutItem(icon: "icloud", title: String(localized: "云盘"),
+                         disabled: !hasCloud, action: onCloud)
+            shortcutItem(icon: "clock", title: String(localized: "最近播放"), action: onRecents)
+            shortcutItem(icon: "arrow.down", title: String(localized: "已下载"), action: onDownloads)
+            ForEach(extras) { extra in
+                shortcutItem(icon: extra.icon, title: extra.title, action: extra.action)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func shortcutItem(icon: String, title: String, disabled: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                LibraryShortcutCircle(icon: icon)
+                Text(title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityLabel(title)
     }
 
     @ViewBuilder
@@ -82,6 +112,9 @@ struct LibraryAccountHeader: View {
             if entries.count > 1 {
                 HStack(spacing: 6) {
                     ForEach(entries) { PlatformMark(provider: $0.provider, size: 16) }
+                    Text(entries.map(\.provider.name).joined(separator: " · "))
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(entries.map(\.provider.name).joined(separator: "、"))
