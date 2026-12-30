@@ -8,6 +8,7 @@ struct LibraryView: View {
     @EnvironmentObject private var account: AccountStore
     @ObservedObject private var aggregate = AggregateMode.shared
     @State private var showSettings = false
+    @State private var collapse: CGFloat = 0
 
     var phoneLayout = PhonePageLayout()
     private var isPhone: Bool { phoneLayout.isEnabled }
@@ -15,7 +16,10 @@ struct LibraryView: View {
     var body: some View {
         libraryPage
         .textCase(nil)
-        .appTabRootNavigationTitle(String(localized: "我的"))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(collapse > 0.4 ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)
@@ -23,6 +27,20 @@ struct LibraryView: View {
         }
         .toolbar {
             if isPhone {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 8) {
+                        if let entry = LibraryAccountEntry.enabled.first {
+                            CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
+                                Image(systemName: "person.crop.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .frame(width: 28, height: 28)
+                            .clipShape(Circle())
+                            Text(entry.nickname).font(.headline).lineLimit(1)
+                        }
+                    }
+                    .opacity(collapse)
+                    .scaleEffect(0.8 + 0.2 * collapse)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         showSettings = true
@@ -72,14 +90,21 @@ struct LibraryView: View {
             // Its own stack, so the title can lift it on phone/compact; same spacing as the page's.
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 // The section spacing, then the account header's top padding.
-                AppTabRootTitleHeader(pageGapBelow: Theme.Spacing.section + Theme.Spacing.component)
                 accountHeader
+                    .background(GeometryReader { geo in
+                        Color.clear
+                            .onChange(of: geo.frame(in: .global).minY) { y in
+                                collapse = min(max((170 - y) / 110, 0), 1)
+                            }
+                            .onAppear {
+                                collapse = min(max((170 - geo.frame(in: .global).minY) / 110, 0), 1)
+                            }
+                    })
                     .padding(.horizontal, phoneLayout.contentInset)
-                    .padding(.top, Theme.Spacing.component)
+                    .padding(.top, 12)
                 if !aggregate.providers.isEmpty { AggregateLibrarySections() }
                 PlayerClearanceSpacer()
             }
-            .appTabRootTitleLift()
         }
     }
 
