@@ -62,7 +62,7 @@ struct LibraryAccountHeader: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            LibraryAvatarStack(entries: entries, side: 72, fansOut: false)
+            LibraryAvatarStack(entries: Array(entries.prefix(1)), side: 96, fansOut: false)
             nameLine
             platformLine
             shortcutRow
@@ -288,7 +288,7 @@ private struct LibraryShortcutCircle: View {
     let icon: String
     /// Only the menu keeps the glass's own touch response; it opens in place.
     var interactive = false
-    var side: CGFloat = 48
+    var side: CGFloat = 52
 
     var body: some View {
         Image(systemName: icon)
