@@ -9,11 +9,11 @@ struct AboutSections: View {
     var body: some View {
         Section {
             AboutHeader(info: info)
-                // Zero side insets: the separator under the subtitle runs
-                // the full width instead of starting at the label inset,
-                // and tight vertical insets close the empty block that
-                // sat between the subtitle and the version row.
-                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 2, trailing: 0))
+                // Leading inset aligns the separator under the subtitle
+                // with the title text of the rows below (row inset plus
+                // label icon and gap), not the card edge; tight vertical
+                // insets close the empty block above the version row.
+                .listRowInsets(EdgeInsets(top: 10, leading: 48, bottom: 2, trailing: 20))
 
             Group {
                 LabeledContent { Text(info.version) } label: { Label("版本", systemImage: "number") }
