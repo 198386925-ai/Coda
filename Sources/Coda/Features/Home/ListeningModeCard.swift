@@ -17,7 +17,7 @@ struct ListeningModeCard: View, Equatable {
     }
 
     static let side: CGFloat = 104
-    static let cornerRadius: CGFloat = 18
+    static let cornerRadius: CGFloat = 14
 
     let title: String
     let mode: String
