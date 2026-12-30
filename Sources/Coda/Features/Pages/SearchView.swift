@@ -340,6 +340,7 @@ struct SearchView: View {
     @ObservedObject private var mode = AggregateMode.shared
     @EnvironmentObject private var account: AccountStore
     @State private var searchText: String = ""
+    @State private var searchPresented = false
     @State private var searchKeywords: [String] = []
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "kumoneSearchHistory") ?? []
     private let autoFocus: Bool
@@ -370,6 +371,8 @@ struct SearchView: View {
         .onChange(of: searchText) { newValue in
             session.setQuery(newValue)
         }
+        .modifier(SystemSearchField(text: $searchText, presented: $searchPresented,
+                                   enabled: phoneLayout.isEnabled))
         .appTabRootNavigationTitle(searchText.isEmpty
                                 ? String(localized: "搜索")
                                 : String(localized: "搜索：\(searchText)"))
@@ -466,7 +469,7 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 #if os(iOS)
                 AppTabRootTitleHeader(pageGapBelow: Theme.Spacing.section + 8)
-                if UIDevice.current.userInterfaceIdiom == .pad || phoneLayout.isEnabled {
+                if UIDevice.current.userInterfaceIdiom == .pad {
                     inlineSearchField
                         .padding(.horizontal, phoneLayout.contentInset)
                         .pageHeaderTopPadding(8)
@@ -631,6 +634,7 @@ struct SearchView: View {
         .task {
             guard autoFocus else { return }
             await Task.yield()
+            searchPresented = true
             searchFocused = true
         }
     }
@@ -646,6 +650,26 @@ struct SearchView: View {
         .labelsHidden()
         .padding(.horizontal, Theme.Layout.contentInset)
         .accessibilityIdentifier("searchScopePicker")
+    }
+}
+
+/// kumone's mechanism: a system search field (UISearchTab +
+/// navigationItem.searchController there). In the iOS 26 search-role tab the
+/// system puts this field in the bar above the keyboard; a hand-drawn field
+/// in the page never moves there.
+private struct SystemSearchField: ViewModifier {
+    @Binding var text: String
+    @Binding var presented: Bool
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if !enabled {
+            content
+        } else if #available(iOS 17.0, macOS 14.0, *) {
+            content.searchable(text: $text, isPresented: $presented,
+                               prompt: Text("搜索歌曲、歌手、专辑、歌单"))
+        } else {
+            content.searchable(text: $text, prompt: Text("搜索歌曲、歌手、专辑、歌单"))
+        }
     }
 }
 
