@@ -1116,7 +1116,7 @@ public struct IOSMainWindow: View {
             // A regular tab: the search field lives in the page, not the bar,
             // and the 精选 playlist shelves sit under it.
             Tab("探索", systemImage: "safari", value: .search) {
-                tabStack(.search) { SearchView(query: "").id(account.sessionRevision) }
+                tabStack(.search) { KumoneExploreView().id(account.sessionRevision) }
             }
             Tab("模式", systemImage: "wave.3.right.circle", value: .mode) {
                 tabStack(.mode) { ListeningModeView() }
@@ -1131,7 +1131,7 @@ public struct IOSMainWindow: View {
                 }
             }
             Tab(value: .find, role: .search) {
-                tabStack(.find) { SearchView(query: "").id(account.sessionRevision) }
+                tabStack(.find) { SearchView(query: "", autoFocus: true).id(account.sessionRevision) }
             }
         }
         // A tap on the bar goes through `tabSelection`, so it still pushes the pages;
@@ -1152,9 +1152,9 @@ public struct IOSMainWindow: View {
                 let width = proxy.size.width + proxy.safeAreaInsets.leading + proxy.safeAreaInsets.trailing
                 ZStack {
                     page(.home, width: width) { tabStack(.home) { HomeView() } }
-                    page(.search, width: width) { tabStack(.search) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.search, width: width) { tabStack(.search) { KumoneExploreView().id(account.sessionRevision) } }
                     page(.mode, width: width) { tabStack(.mode) { ListeningModeView() } }
-                    page(.find, width: width) { tabStack(.find) { SearchView(query: "").id(account.sessionRevision) } }
+                    page(.find, width: width) { tabStack(.find) { SearchView(query: "", autoFocus: true).id(account.sessionRevision) } }
                     page(.library, width: width) { tabStack(.library) { LibraryView(showLogin: $showLogin) } }
                 }
             }
