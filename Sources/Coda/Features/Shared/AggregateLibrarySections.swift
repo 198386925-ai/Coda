@@ -189,17 +189,30 @@ struct AggregateLibrarySections: View {
     }
 
 
-    /// One playlist per row: cover on the left, name beside it.
+    /// One big card per platform, rows inside it split by hairlines.
+    /// Cover 36, row 48.
     private func playlistRows(_ entries: [LibraryPlaylistEntry]) -> some View {
-        VStack(spacing: Theme.Spacing.small) {
-            ForEach(entries) { entry in
+        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+            ForEach(mode.providers.filter { p in entries.contains { $0.provider == p } }) { provider in
+                platformCard(entries.filter { $0.provider == provider })
+            }
+        }
+        .padding(.horizontal, inset)
+    }
+
+    private func platformCard(_ entries: [LibraryPlaylistEntry]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 {
+                    Divider().padding(.leading, 60)
+                }
                 Button { openDestination(.playlist(entry.playlist.id)) } label: {
                     HStack(spacing: Theme.Spacing.component) {
                         CachedAsyncImage(url: entry.playlist.coverURL?.resizedImageURL(128))
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
                             )
                         VStack(alignment: .leading, spacing: 2) {
@@ -207,9 +220,7 @@ struct AggregateLibrarySections: View {
                                 .font(Theme.Typography.cardTitle)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(showsPlatformBadges
-                                 ? "\(entry.provider.name) · \(String(localized: "\(entry.playlist.trackCount) 首"))"
-                                 : String(localized: "\(entry.playlist.trackCount) 首"))
+                            Text(String(localized: "\(entry.playlist.trackCount) 首"))
                                 .font(Theme.Typography.secondary)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -220,16 +231,15 @@ struct AggregateLibrarySections: View {
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.horizontal, Theme.Spacing.control)
-                    .padding(.vertical, Theme.Spacing.small)
-                    .background(.primary.opacity(0.04),
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+                    .frame(height: 48)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.interactiveCard)
                 .contextMenu { playlistMenu(entry) }
             }
         }
-        .padding(.horizontal, inset)
+        .background(.primary.opacity(0.04),
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
     }
 
     // MARK: - By platform
