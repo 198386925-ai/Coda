@@ -9,6 +9,11 @@ struct AboutSections: View {
     var body: some View {
         Section {
             AboutHeader(info: info)
+                // Zero side insets: the separator under the subtitle runs
+                // the full width instead of starting at the label inset,
+                // and tight vertical insets close the empty block that
+                // sat between the subtitle and the version row.
+                .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 2, trailing: 0))
 
             Group {
                 LabeledContent { Text(info.version) } label: { Label("版本", systemImage: "number") }
@@ -50,7 +55,7 @@ private struct AboutHeader: View {
     let info: AppAboutInfo
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             AppIconImage()
                 .frame(width: 72, height: 72)
                 .accessibilityHidden(true)
@@ -61,7 +66,6 @@ private struct AboutHeader: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
     }
 }
