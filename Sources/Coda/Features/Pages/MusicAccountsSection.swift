@@ -62,21 +62,27 @@ struct MusicAccountsSection: View {
 
     private var cardsSection: some View {
         Section {
-            // All cards in ONE row, inset 12 top/bottom: the grouped Form
-            // clips a section's first/last row to rounded corners, which
-            // rounded the first card's top and last card's bottom on device.
-            // With the cards 12pt inside the row, that clip never reaches
-            // them and their square corners stay square. Reorder via the
-            // long-press menu's move actions.
+            // Spacer rows take the grouped Form's first/last-row rounded
+            // clip (insetting the cards inside one row did not stop it on
+            // device: first card top / last card bottom stayed rounded).
+            // Cards sit in a middle row, never clipped, corners square.
+            Color.clear.frame(height: 0.5)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Rectangle().fill(Color.clear))
+                .listRowSeparator(.hidden)
             VStack(spacing: 10) {
                 ForEach(AccountCardEntry.all) { entry in
                     card(entry)
                         .disabled(manager.isSwitching)
                 }
             }
-            .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             .listRowBackground(Rectangle().fill(Color.clear))
             .listRowSeparator(.hidden)
+            Color.clear.frame(height: 0.5)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Rectangle().fill(Color.clear))
+                .listRowSeparator(.hidden)
         } header: {
             HStack {
                 Text("账号管理")
