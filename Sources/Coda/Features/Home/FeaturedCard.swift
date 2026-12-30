@@ -92,36 +92,14 @@ private struct FeaturedCoverArtwork: View {
         ZStack(alignment: .top) {
             fallbackColor
             if let image {
-                // The mirrored cover continues the artwork's own colors below its edge.
-                Image(platformImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: side / 2, height: side / 2)
-                    .clipped()
-                    .blur(radius: 10, opaque: true)
-                    .drawingGroup()
-                    .scaleEffect(x: 2.3, y: -2.3)
-                    .frame(width: side, height: side)
-                    // Starts under the still opaque part of the cover, so its edge never shows.
-                    .offset(y: side * 0.66)
                 Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: side, height: side)
                     .clipped()
-                    .mask {
-                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.78),
-                                               .init(color: .clear, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
             } else {
                 DefaultCachedImagePlaceholder()
                     .frame(width: side, height: side)
-                    .mask {
-                        LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.78),
-                                               .init(color: .clear, location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                    }
             }
             LinearGradient(stops: [.init(color: .clear, location: 0.55), .init(color: .black.opacity(0.42), location: 1)],
                            startPoint: .top, endPoint: .bottom)
