@@ -11,7 +11,7 @@ extension IOSTab {
         .init(tab: .home, title: "推荐", icon: "house"),
         .init(tab: .search, title: "精选", icon: "square.grid.2x2.fill"),
         .init(tab: .mode, title: "模式", icon: "dot.radiowaves.left.and.right"),
-        .init(tab: .library, title: "我的", icon: NavigationSymbol.library),
+        .init(tab: .library, title: "我的", icon: "person.crop.circle"),
     ]
 }
 
@@ -411,7 +411,7 @@ enum LandscapeShortcut: Hashable {
         case .tab(.search): return "square.grid.2x2.fill"
         case .tab(.mode): return "dot.radiowaves.left.and.right"
         case .tab(.find): return "magnifyingglass"
-        case .tab(.library): return NavigationSymbol.library
+        case .tab(.library): return "person.crop.circle"
         case .library(.cloud): return "icloud"
         case .library(.recents): return "clock"
         case .library(.downloaded): return "arrow.down"
