@@ -86,7 +86,7 @@ struct SwitcherCard: View {
                 MusicAccountCardSwitchMark(isOn: isOn, size: 22)
             }
         }
-        .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+        .shadow(color: .black.opacity(cornerRadius == 0 ? 0 : 0.12), radius: 4, y: 1)
         .padding(.horizontal, Theme.Spacing.control)
         .frame(maxWidth: .infinity, minHeight: 60)
         .foregroundStyle(.white)
