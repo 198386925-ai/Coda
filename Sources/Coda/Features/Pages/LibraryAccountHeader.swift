@@ -45,6 +45,9 @@ struct LibraryAccountHeader: View {
     let onDownloads: () -> Void
     /// Shortcuts that sit behind "more" where the row is narrow.
     let extras: [LibraryShortcut]
+    /// Phone draws avatar/name/platform as one overlay in LibraryView
+    /// (the island suction); the header then holds only the shortcuts.
+    var showsIdentity = true
 
     @State private var width: CGFloat = 0
     @State private var shortcutsWidth: CGFloat = 0
@@ -62,11 +65,13 @@ struct LibraryAccountHeader: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            LibraryAvatarStack(entries: Array(entries.prefix(1)), side: 96, fansOut: false)
-            nameLine
-            platformLine
+            if showsIdentity {
+                LibraryAvatarStack(entries: Array(entries.prefix(1)), side: 96, fansOut: false)
+                nameLine
+                platformLine
+            }
             shortcutRow
-                .padding(.top, 8)
+                .padding(.top, showsIdentity ? 8 : 0)
         }
         .frame(maxWidth: .infinity)
         .multilineTextAlignment(.center)
@@ -113,7 +118,7 @@ struct LibraryAccountHeader: View {
                 HStack(spacing: 6) {
                     ForEach(entries) { PlatformMark(provider: $0.provider, size: 16) }
                     Text(entries.map(\.provider.name).joined(separator: " · "))
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .lineLimit(1)
                 }
                 .accessibilityElement(children: .ignore)
@@ -122,7 +127,7 @@ struct LibraryAccountHeader: View {
                 HStack(spacing: 6) {
                     PlatformMark(provider: provider, size: 16)
                     Text(provider.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
@@ -132,13 +137,13 @@ struct LibraryAccountHeader: View {
                         .frame(width: 16, height: 16)
                         .accessibilityHidden(true)
                     Text(verbatim: "Coda")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .lineLimit(1)
                 }
                 .accessibilityElement(children: .combine)
             }
         }
-        .frame(height: 16)
+        .frame(height: 20)
         .foregroundStyle(.secondary)
     }
 
@@ -146,7 +151,7 @@ struct LibraryAccountHeader: View {
     private var nameLine: some View {
         if let first = entries.first {
             Text(first.nickname)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 28, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .truncationMode(.tail)

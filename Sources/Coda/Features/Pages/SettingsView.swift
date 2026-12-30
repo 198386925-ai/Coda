@@ -161,8 +161,24 @@ private struct SettingsPageForm<Content: View>: View {
             Group { content }
                 .pageFormRows()
         }
+        .modifier(SettingsSectionSpacing())
         .pageFormStyle()
         .nativeTabBarScrolling()
+    }
+}
+
+/// Settings groups sit 16pt apart instead of the grouped form's wide gap.
+private struct SettingsSectionSpacing: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 17.0, *) {
+            content.listSectionSpacing(16)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 

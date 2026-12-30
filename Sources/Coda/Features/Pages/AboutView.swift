@@ -20,20 +20,9 @@ struct AboutSections: View {
             }
             .textSelection(.enabled)
 
-            AboutUpdateRows()
-
-            if let url = info.websiteURL {
-                AboutLinkRow(title: "官网", systemImage: "globe", detail: AppAboutInfo.displayAddress(url), url: url)
-            }
             if let url = info.repositoryURL {
                 AboutLinkRow(title: "GitHub 仓库", systemImage: "chevron.left.forwardslash.chevron.right",
                              detail: info.repository, url: url)
-            }
-            if let url = info.issuesURL {
-                AboutLinkRow(title: "问题反馈", systemImage: "exclamationmark.bubble", detail: nil, url: url)
-            }
-            if let url = info.releasesURL {
-                AboutLinkRow(title: "版本发布", systemImage: "shippingbox", detail: nil, url: url)
             }
 
             NavigationLink(value: Destination.settings(.licenses)) {
@@ -54,34 +43,6 @@ struct AboutSections: View {
         } footer: {
             Text("Coda 是开源的第三方音乐播放器，以 GNU AGPL v3.0 发布，使用并参考了多个开源项目。内容版权归原权利人所有。")
         }
-    }
-}
-
-private struct AboutUpdateRows: View {
-    @EnvironmentObject private var settings: SettingsManager
-    #if os(macOS)
-    @ObservedObject private var updater = UpdaterManager.shared
-    #endif
-
-    var body: some View {
-        Toggle(isOn: $settings.autoCheckUpdates) {
-            Label("启动时自动检查更新", systemImage: "clock.arrow.circlepath")
-        }
-        Button {
-            #if os(iOS)
-            IOSUpdater.shared.check(interactive: true)
-            #else
-            updater.checkForUpdates()
-            #endif
-        } label: {
-            Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        #if os(macOS)
-        .disabled(!updater.canCheckForUpdates)
-        #endif
     }
 }
 
