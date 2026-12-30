@@ -66,8 +66,10 @@ struct MusicAccountsSection: View {
             // clip (insetting the cards inside one row did not stop it on
             // device: first card top / last card bottom stayed rounded).
             // Cards sit in a middle row, never clipped, corners square.
+            // Negative insets cancel the Form's minimum row height, so the
+            // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: -22, leading: 0, bottom: -22, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
             VStack(spacing: 8) {
@@ -79,8 +81,10 @@ struct MusicAccountsSection: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             .listRowBackground(Rectangle().fill(Color.clear))
             .listRowSeparator(.hidden)
+            // Negative insets cancel the Form's minimum row height, so the
+            // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: -22, leading: 0, bottom: -22, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
         } header: {
