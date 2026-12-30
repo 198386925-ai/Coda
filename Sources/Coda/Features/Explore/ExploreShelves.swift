@@ -201,7 +201,7 @@ struct KumoneExploreView: View {
                 if let selected {
                     KumoneExploreGrid(category: selected)
                         .id(selected.title)
-                        .padding(.top, 18)
+                        .padding(.top, 6)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
