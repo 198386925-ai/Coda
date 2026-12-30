@@ -320,7 +320,7 @@ private struct LibraryAvatarStack: View {
     let fansOut: Bool
 
     private var step: CGFloat { fansOut ? side * 0.4 : 14 }
-    private var shownBehind: Int { min(max(entries.count - 1, 0), fansOut ? entries.count : 2) }
+    private var shownBehind: Int { 0 } // Only the first account avatar shows; no stacking.
 
     var body: some View {
         let behind = shownBehind
