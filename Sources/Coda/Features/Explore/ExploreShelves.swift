@@ -177,3 +177,142 @@ private enum ExplorePlayback {
         }
     }
 }
+
+/// 精选 in kumone's shape: category chips over a two-column playlist grid.
+/// Categories and playlists are Coda's own explore feeds; 「全部」 is the
+/// first (recommended) category.
+struct KumoneExploreView: View {
+    @ObservedObject private var catalog = ExploreCatalog.shared
+    @State private var selectedTitle: String?
+
+    private var categories: [ExploreCategory] { catalog.categories }
+    private var selected: ExploreCategory? {
+        if let selectedTitle, let match = categories.first(where: { $0.title == selectedTitle }) { return match }
+        return categories.first
+    }
+
+    var body: some View {
+        ScenePreservingScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                #if os(iOS)
+                AppTabRootTitleHeader(pageGapBelow: 0)
+                #endif
+                chips
+                if let selected {
+                    KumoneExploreGrid(category: selected)
+                        .id(selected.title)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                }
+                PlayerClearanceSpacer()
+            }
+            .appTabRootTitleLift()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .appTabRootNavigationTitle(String(localized: "精选"))
+        .task(id: ExploreCatalog.providers) { await catalog.load() }
+    }
+
+    private var chips: some View {
+        ScenePreservingScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(title: String(localized: "全部"), isOn: selectedTitle == nil) { selectedTitle = nil }
+                ForEach(categories.dropFirst()) { category in
+                    chip(title: category.title, isOn: selectedTitle == category.title) {
+                        selectedTitle = category.title
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
+            .padding(.bottom, 2)
+        }
+    }
+
+    private func chip(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: isOn ? .semibold : .medium))
+                .foregroundStyle(isOn ? Color.white : Color.primary)
+                .padding(.horizontal, 12)
+                .frame(height: 27)
+                .background(isOn ? Color(red: 0xEC / 255, green: 0x49 / 255, blue: 0x49 / 255)
+                                 : Color.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.pressable)
+    }
+}
+
+private struct KumoneExploreGrid: View {
+    let category: ExploreCategory
+    @ObservedObject private var model: ExploreCategoryModel
+
+    init(category: ExploreCategory) {
+        self.category = category
+        model = .shared(category.title)
+    }
+
+    var body: some View {
+        Group {
+            if model.items.isEmpty, let error = model.errorMessage {
+                HStack(spacing: Theme.Spacing.control) {
+                    Text(error).foregroundStyle(.secondary).lineLimit(2)
+                    Button("重试") { Task { await model.refresh(category, force: true) } }
+                }
+                .font(Theme.Typography.secondary)
+                .frame(maxWidth: .infinity, minHeight: 120)
+                .padding(.horizontal, 24)
+            } else if model.items.isEmpty, !model.isLoading, model.isSettled {
+                Text("暂无歌单").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)],
+                          spacing: 20) {
+                    ForEach(model.items) { item in
+                        NavigationLink(value: Destination.playlist(item.playlist.id)) {
+                            KumonePlaylistCard(playlist: item.playlist)
+                        }
+                        .buttonStyle(.cardPress)
+                    }
+                }
+                .padding(.horizontal, 24)
+                if model.isLoading {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                } else if model.hasMore {
+                    Color.clear.frame(height: 1)
+                        .onAppear { Task { await model.loadMore() } }
+                }
+            }
+        }
+        .task(id: ExploreCategoryModel.refreshKey(of: category)) { await model.refresh(category) }
+    }
+}
+
+/// Square cover, play-count badge, two-line 13pt title, no subtitle.
+private struct KumonePlaylistCard: View {
+    let playlist: PlaylistSummary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GeometryReader { geo in
+                ZStack(alignment: .topTrailing) {
+                    CachedAsyncImage(url: playlist.coverURL?.resizedImageURL(512))
+                        .frame(width: geo.size.width, height: geo.size.width)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+                    if playlist.playCount > 0 {
+                        PlayCountBadge(count: playlist.playCount).padding(6)
+                    }
+                }
+            }
+            .aspectRatio(1, contentMode: .fit)
+            Text(playlist.name)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
+        }
+        .contentShape(Rectangle())
+    }
+}
