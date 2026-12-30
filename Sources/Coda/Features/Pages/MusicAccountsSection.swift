@@ -66,7 +66,7 @@ struct MusicAccountsSection: View {
             ForEach(AccountCardEntry.all) { entry in
                 card(entry)
                     .listRowInsets(Self.cardInsets)
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(Rectangle().fill(Color.clear))
                     .listRowSeparator(.hidden)
                     .moveDisabled(!canMoveCards)
                     .deleteDisabled(true)
