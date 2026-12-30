@@ -70,7 +70,7 @@ struct MusicAccountsSection: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 ForEach(AccountCardEntry.all) { entry in
                     card(entry)
                         .disabled(manager.isSwitching)
