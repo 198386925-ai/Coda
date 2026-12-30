@@ -9,7 +9,7 @@ extension IOSTab {
     /// Bottom navigation order shared by iPhone and compact windows.
     static let barItems: [GlassTabBar.Item] = [
         .init(tab: .home, title: "推荐", icon: "house"),
-        .init(tab: .search, title: "探索", icon: "safari"),
+        .init(tab: .search, title: "精选", icon: "square.grid.2x2.fill"),
         .init(tab: .mode, title: "模式", icon: "dot.radiowaves.left.and.right"),
         .init(tab: .library, title: "我的", icon: NavigationSymbol.library),
     ]
@@ -407,7 +407,7 @@ enum LandscapeShortcut: Hashable {
     var icon: String {
         switch self {
         case .tab(.home): return "house"
-        case .tab(.search): return "safari"
+        case .tab(.search): return "square.grid.2x2.fill"
         case .tab(.mode): return "dot.radiowaves.left.and.right"
         case .tab(.find): return "magnifyingglass"
         case .tab(.library): return NavigationSymbol.library
@@ -421,7 +421,7 @@ enum LandscapeShortcut: Hashable {
     var title: String {
         switch self {
         case .tab(.home): return String(localized: "推荐")
-        case .tab(.search): return String(localized: "探索")
+        case .tab(.search): return String(localized: "精选")
         case .tab(.mode): return String(localized: "模式")
         case .tab(.find): return String(localized: "搜索")
         case .tab(.library): return String(localized: "我的")
