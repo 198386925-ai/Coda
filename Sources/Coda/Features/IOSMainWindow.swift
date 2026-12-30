@@ -1115,7 +1115,7 @@ public struct IOSMainWindow: View {
             }
             // A regular tab: the search field lives in the page, not the bar,
             // and the 精选 playlist shelves sit under it.
-            Tab("精选", systemImage: "square.grid.2x2.fill", value: .search) {
+            Tab("精选", systemImage: "square.grid.2x2", value: .search) {
                 tabStack(.search) { KumoneExploreView().id(account.sessionRevision) }
             }
             Tab("模式", systemImage: "wave.3.right.circle", value: .mode) {
