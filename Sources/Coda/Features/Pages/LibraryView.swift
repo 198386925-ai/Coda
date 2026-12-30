@@ -250,7 +250,7 @@ struct LibraryView: View {
                             .frame(height: 34)
                     } else {
                         Button { showLogin = true } label: {
-                            Text("登录 Yoda")
+                            Text("登录 Yowave")
                                 .font(.system(size: 28, weight: .bold))
                                 .foregroundStyle(Theme.accent)
                                 .lineLimit(1)
@@ -259,7 +259,7 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Text(entries.isEmpty ? "Yoda"
+                    Text(entries.isEmpty ? "Yowave"
                          : entries.map(\.provider.name).joined(separator: " · "))
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.secondary)
