@@ -193,14 +193,15 @@ struct KumoneExploreView: View {
 
     var body: some View {
         ScenePreservingScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 0) {
                 #if os(iOS)
-                AppTabRootTitleHeader(pageGapBelow: 0)
+                AppTabRootTitleHeader(pageGapBelow: 2)
                 #endif
                 chips
                 if let selected {
                     KumoneExploreGrid(category: selected)
                         .id(selected.title)
+                        .padding(.top, 18)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 200)
                 }
@@ -224,7 +225,7 @@ struct KumoneExploreView: View {
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.top, 10)
+            .padding(.top, 0)
             .padding(.bottom, 2)
         }
     }
