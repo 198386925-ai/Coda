@@ -8,6 +8,7 @@ final class SearchViewModel: ObservableObject {
         case artists = "歌手"
         case albums = "专辑"
         case playlists = "歌单"
+        case podcasts = "播客"
 
         var id: String { rawValue }
     }
@@ -19,6 +20,7 @@ final class SearchViewModel: ObservableObject {
         case .artists: return provider.supports(.searchArtists)
         case .albums: return provider.supports(.searchAlbums)
         case .playlists: return provider.supports(.searchPlaylists)
+        case .podcasts: return true
         }
     }
 
@@ -114,6 +116,13 @@ final class SearchViewModel: ObservableObject {
             albums = saved.albums; playlists = saved.playlists
             songOffset = saved.songOffset; hasMoreSongs = saved.hasMoreSongs
             cardPages = saved.cardPages
+            return
+        }
+        if tab == .podcasts {
+            // No podcast search feed is wired up yet; settle on empty.
+            generation = UUID(); isLoading = false; errorMessage = nil
+            songs = []; artists = []; albums = []; playlists = []
+            loadedTabs.insert(tab)
             return
         }
         let request = UUID()
@@ -332,13 +341,16 @@ struct SearchView: View {
     @EnvironmentObject private var account: AccountStore
     @State private var searchText: String = ""
     @State private var searchKeywords: [String] = []
+    @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "kumoneSearchHistory") ?? []
+    private let autoFocus: Bool
     @FocusState private var searchFocused: Bool
     @Binding private var focusRequested: Bool
     #if os(iOS)
     @Environment(\.iPadChrome) private var iPadChrome
     #endif
 
-    init(query: String, focusRequested: Binding<Bool> = .constant(false)) {
+    init(query: String, focusRequested: Binding<Bool> = .constant(false), autoFocus: Bool = false) {
+        self.autoFocus = autoFocus
         _focusRequested = focusRequested
         _session = StateObject(wrappedValue: SearchSession(query: query))
         _searchText = State(initialValue: query)
@@ -347,6 +359,7 @@ struct SearchView: View {
     var body: some View {
         searchPage
         .onSubmit(of: .search) {
+            remember(searchText)
             session.setQuery(searchText)
             #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad, iPadChrome == .legacy {
@@ -358,7 +371,7 @@ struct SearchView: View {
             session.setQuery(newValue)
         }
         .appTabRootNavigationTitle(searchText.isEmpty
-                                ? String(localized: "探索")
+                                ? String(localized: "搜索")
                                 : String(localized: "搜索：\(searchText)"))
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(searchText)") {
@@ -467,7 +480,7 @@ struct SearchView: View {
                         .aboveHorizontalScroller()
                 }
                 #endif
-                if MusicProviderContext.shared.current.supports(.searchSuggestions) {
+                if !searchText.isEmpty, MusicProviderContext.shared.current.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("searchKeywordChips")
@@ -477,7 +490,8 @@ struct SearchView: View {
                 if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
                     let aggregating = !mode.searchProviders.isEmpty
                     let model = session.model(aggregating: aggregating)
-                    if aggregating { scopePicker } else { SearchTabPicker(model: model) }
+                    if aggregating { scopePicker }
+                    SearchTabPicker(model: model)
                     SearchResultsView(model: model, query: searchText,
                                       merged: aggregating && session.scope == .all ? session : nil,
                                       providers: mode.searchProviders,
@@ -485,8 +499,7 @@ struct SearchView: View {
                         .id(aggregating ? session.scope.title : "")
                         .contentCrossfade(on: session.scope)
                 } else {
-                    // 探索 has no separate 精选 page in any layout: browse here.
-                    ExploreShelves()
+                    kumoneSearchHome
                 }
                 PlayerClearanceSpacer()
             }
@@ -529,9 +542,97 @@ struct SearchView: View {
     /// End text input before replacing the query: an active iPad input
     /// session can otherwise keep its own text and swallow the chip tap.
     private func applyKeyword(_ keyword: String) {
+        remember(keyword)
         searchFocused = false
         searchText = keyword
         session.setQuery(keyword)
+    }
+
+
+    private func remember(_ keyword: String) {
+        let word = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty else { return }
+        history.removeAll { $0 == word }
+        history.insert(word, at: 0)
+        history = Array(history.prefix(20))
+        UserDefaults.standard.set(history, forKey: "kumoneSearchHistory")
+    }
+
+    /// kumone's search home: history chips, the hot list, then the hint.
+    @ViewBuilder
+    private var kumoneSearchHome: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if !history.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("搜索历史").font(.title3.weight(.semibold))
+                        Spacer()
+                        Button("清空") {
+                            history = []
+                            UserDefaults.standard.removeObject(forKey: "kumoneSearchHistory")
+                        }
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 8, alignment: .leading)],
+                              alignment: .leading, spacing: 8) {
+                        ForEach(history, id: \.self) { word in
+                            Button { applyKeyword(word) } label: {
+                                Text(word).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                    .padding(.horizontal, 12).frame(height: 30)
+                                    .background(Color.primary.opacity(0.06), in: Capsule())
+                            }
+                            .buttonStyle(.pressable)
+                            .contextMenu {
+                                Button("删除", role: .destructive) {
+                                    history.removeAll { $0 == word }
+                                    UserDefaults.standard.set(history, forKey: "kumoneSearchHistory")
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+            if !searchKeywords.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("热搜榜").font(.title3.weight(.semibold)).padding(.bottom, 8)
+                    ForEach(Array(searchKeywords.prefix(20).enumerated()), id: \.offset) { index, word in
+                        Button { applyKeyword(word) } label: {
+                            HStack(spacing: 12) {
+                                Text("\(index + 1)")
+                                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(index < 3
+                                        ? Color(red: 0xEC / 255, green: 0x49 / 255, blue: 0x49 / 255)
+                                        : Color.secondary)
+                                    .frame(width: 24)
+                                Text(word)
+                                    .font(.body.weight(index < 3 ? .semibold : .regular))
+                                    .foregroundStyle(.primary).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+            VStack(spacing: 16) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 48, weight: .light)).foregroundStyle(.tertiary)
+                Text("探索海量华语流行与经典音乐").font(.headline).foregroundStyle(.secondary)
+                Text("输入歌曲名称、歌手名或歌单关键字开始搜索").font(.subheadline).foregroundStyle(.tertiary)
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 60).padding(.horizontal, 32).padding(.bottom, 20)
+        }
+        .task {
+            guard autoFocus else { return }
+            await Task.yield()
+            searchFocused = true
+        }
     }
 
     private var scopePicker: some View {
@@ -715,6 +816,7 @@ private struct SearchResultsView: View {
         case .artists: return model.artists.isEmpty
         case .albums: return model.albums.isEmpty
         case .playlists: return model.playlists.isEmpty
+        case .podcasts: return true
         }
     }
 
@@ -799,6 +901,9 @@ private struct SearchResultsView: View {
                 playlistCards(model.playlists)
             }
             .padding(.horizontal, Theme.Layout.contentInset)
+        case .podcasts:
+            EmptyStateView(icon: "podcasts", title: "暂无播客结果")
+                .frame(minHeight: 300)
         }
     }
 
