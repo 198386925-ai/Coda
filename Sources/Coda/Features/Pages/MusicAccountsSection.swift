@@ -62,24 +62,21 @@ struct MusicAccountsSection: View {
 
     private var cardsSection: some View {
         Section {
-            // One row per card, so each card has its own menu and reorder grip.
-            ForEach(AccountCardEntry.all) { entry in
-                card(entry)
-                    .listRowInsets(Self.cardInsets)
-                    .listRowBackground(Rectangle().fill(Color.clear))
-                    .listRowSeparator(.hidden)
-                    .moveDisabled(!canMoveCards)
-                    .deleteDisabled(true)
-                    .disabled(manager.isSwitching)
+            // All cards in ONE row, inset 12 top/bottom: the grouped Form
+            // clips a section's first/last row to rounded corners, which
+            // rounded the first card's top and last card's bottom on device.
+            // With the cards 12pt inside the row, that clip never reaches
+            // them and their square corners stay square. Reorder via the
+            // long-press menu's move actions.
+            VStack(spacing: 10) {
+                ForEach(AccountCardEntry.all) { entry in
+                    card(entry)
+                        .disabled(manager.isSwitching)
+                }
             }
-            #if os(iOS)
-            .onMove { offsets, destination in
-                var entries = AccountCardEntry.all
-                entries.move(fromOffsets: offsets, toOffset: destination)
-                aggregate.setOrder(Self.platformOrder(of: entries))
-                Task { await aggregate.adoptBase() }
-            }
-            #endif
+            .listRowInsets(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
+            .listRowBackground(Rectangle().fill(Color.clear))
+            .listRowSeparator(.hidden)
         } header: {
             HStack {
                 Text("账号管理")
