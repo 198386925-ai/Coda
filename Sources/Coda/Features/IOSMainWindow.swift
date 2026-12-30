@@ -1127,7 +1127,7 @@ public struct IOSMainWindow: View {
                 Label {
                     Text("我的")
                 } icon: {
-                    Image(uiImage: LibraryStackIcon.tabBarImage)
+                    Image(systemName: "person.crop.circle")
                 }
             }
             Tab(value: .find, role: .search) {
