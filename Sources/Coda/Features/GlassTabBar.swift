@@ -313,7 +313,8 @@ struct IOSMiniPlayerBar: View {
                     .transition(presentation.drawsBackground ? .identity : .opacity)
             }
         }
-        .padding(.horizontal, presentation.isInline ? 8 : 12)
+        .padding(.leading, presentation.isInline ? 8 : 6)
+        .padding(.trailing, presentation.isInline ? 8 : 12)
         .padding(.vertical, presentation.isInline ? 3 : 6)
         .frame(maxWidth: .infinity)
     }
@@ -349,7 +350,7 @@ struct IOSMiniPlayerBar: View {
     }
 
     private var artworkSize: CGFloat {
-        presentation.isInline ? 30 : 40
+        presentation.isInline ? 30 : 36
     }
 
     /// 36pt hit area with a `.title3`-sized (20pt) symbol.
