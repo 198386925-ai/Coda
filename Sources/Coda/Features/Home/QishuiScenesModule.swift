@@ -71,10 +71,10 @@ private struct QishuiSceneShelf: View {
     }
 
     private var gridBody: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: 5),
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.spacing), count: 4),
                   spacing: Self.spacing) {
             if isLoading && scenes.isEmpty {
-                ForEach(0..<25, id: \.self) { _ in
+                ForEach(0..<20, id: \.self) { _ in
                     SkeletonView(cornerRadius: ListeningModeCard.cornerRadius)
                         .aspectRatio(1, contentMode: .fit)
                         .accessibilityHidden(true)
