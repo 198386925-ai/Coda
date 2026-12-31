@@ -69,7 +69,7 @@ struct MusicAccountsSection: View {
             // Negative insets cancel the Form's minimum row height, so the
             // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets(top: -22, leading: 0, bottom: -22, trailing: 0))
+                .listRowInsets(EdgeInsets(top: -30, leading: 0, bottom: -30, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
             VStack(spacing: 8) {
@@ -84,7 +84,7 @@ struct MusicAccountsSection: View {
             // Negative insets cancel the Form's minimum row height, so the
             // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets(top: -22, leading: 0, bottom: -22, trailing: 0))
+                .listRowInsets(EdgeInsets(top: -30, leading: 0, bottom: -30, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
         } header: {
