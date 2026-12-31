@@ -127,7 +127,13 @@ extension ScriptPlatform: PlatformSearching, PlatformLikedSongs, PlatformRecentP
         return try tracks(try await checked("library@1", "getLikedSongs"))
     }
 
-    func likedSongs(among playlists: [PlaylistSummary]) async throws -> [Track] { try await likedSongs() }
+    func likedSongs(among playlists: [PlaylistSummary]) async throws -> [Track] {
+        // Reuse the playlists already fetched instead of asking the
+        // plugin for the whole user-playlist list again.
+        guard !has("library@1", "getLikedSongs") else { return try await likedSongs() }
+        guard let liked = playlists.first(where: \.isLikedSongsList) else { return try await likedSongs() }
+        return try await PlatformCatalogStore.shared.playlistDetail(id: liked.id).playlist.tracks
+    }
 
     func recentSongs(limit: Int) async throws -> [RecentSongPlayRecord] {
         let value = try await checked("library@1", "getRecentSongs", .number(Double(limit)))
