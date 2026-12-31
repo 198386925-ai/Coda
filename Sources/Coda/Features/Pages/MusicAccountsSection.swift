@@ -69,7 +69,7 @@ struct MusicAccountsSection: View {
             // Negative insets cancel the Form's minimum row height, so the
             // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets(top: -30, leading: 0, bottom: -30, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
             VStack(spacing: 8) {
@@ -84,7 +84,7 @@ struct MusicAccountsSection: View {
             // Negative insets cancel the Form's minimum row height, so the
             // spacer really is 0.5 tall instead of a full empty row.
             Color.clear.frame(height: 0.5)
-                .listRowInsets(EdgeInsets(top: -30, leading: 0, bottom: -30, trailing: 0))
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 .listRowBackground(Rectangle().fill(Color.clear))
                 .listRowSeparator(.hidden)
         } header: {
@@ -102,6 +102,7 @@ struct MusicAccountsSection: View {
         } footer: {
             if isReordering { Text("拖动调整平台顺序，同一平台的账号一起移动。") }
         }
+        .environment(\.defaultMinListRowHeight, 0.5)
         .task(id: "\(manager.currentID ?? "guest")|\(manager.accounts.map { "\($0.id):\($0.credentials.hashValue)" }.sorted().joined(separator: "|"))") {
             do { try manager.rememberCurrent() } catch { presentation.errorMessage = error.localizedDescription }
             await manager.refreshMemberships()
