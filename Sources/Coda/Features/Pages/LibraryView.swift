@@ -230,9 +230,10 @@ struct LibraryView: View {
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
             let platformScale = 1 - shrink * (1 - CGFloat(11) / 17)
             let platformGap = 30 - shrink * (30 - 16.7)
-            // Pocket fades in late, once the content top reaches the
-            // collapsed head (~166pt), not over the shortcuts.
-            let pocket = smoothstep(146, 166, offset)
+            // Pocket fades in with the name shrink (from ~106pt) and is
+            // fully opaque before the name locks (~142pt), so playlist
+            // rows never cross the locked name/platform text.
+            let pocket = smoothstep(106, 138, offset)
             // Neck layer fades in over the first points of scroll so
             // it is fully black by the time the shapes join at 0.299.
             let neckAlpha = smoothstep(0.5, 8, offset)
@@ -251,13 +252,13 @@ struct LibraryView: View {
                 Rectangle()
                     .fill(LinearGradient(
                         stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
-                                .init(color: Theme.LikedMusic.background(colorScheme), location: 0.72),
+                                .init(color: Theme.LikedMusic.background(colorScheme), location: 0.88),
                                 .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
                         startPoint: .top, endPoint: .bottom))
                     .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: row + 26)
+                           height: row + 34)
                     .position(x: geo.size.width / 2,
-                              y: localY((row + 26) / 2))
+                              y: localY((row + 34) / 2))
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
