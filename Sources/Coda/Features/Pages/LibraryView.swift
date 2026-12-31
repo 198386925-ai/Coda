@@ -189,7 +189,7 @@ struct LibraryView: View {
             let suction = min(offset / 135, 1)
             let row = safeTop - 22
             // Local coordinates: origin at the header block's top-left.
-            func localY(_ screenY: CGFloat) -> CGFloat { screenY - headerTop }
+            let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
             let island = CGRect(x: geo.size.width / 2 - 62.5,
                                 y: localY(11), width: 125, height: 37)
             let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull))
