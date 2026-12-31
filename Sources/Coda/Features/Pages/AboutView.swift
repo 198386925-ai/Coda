@@ -9,12 +9,16 @@ struct AboutSections: View {
     var body: some View {
         Section {
             AboutHeader(info: info)
-                // Leading inset aligns the separator under the subtitle
-                // with the title text of the rows below (row inset plus
-                // label icon and gap), not the card edge; tight vertical
-                // insets close the empty block above the version row.
-                .listRowInsets(EdgeInsets(top: 10, leading: 48, bottom: 2, trailing: 20))
+                // No card behind the icon/name/subtitle: clear row on the
+                // page background, centred with symmetric insets.
+                .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 2, trailing: 20))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        } header: {
+            SettingsPageHeader("关于")
+        }
 
+        Section {
             Group {
                 LabeledContent { Text(info.version) } label: { Label("版本", systemImage: "number") }
                 LabeledContent { Text(info.build) } label: { Label("构建号", systemImage: "hammer") }
@@ -43,8 +47,6 @@ struct AboutSections: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        } header: {
-            SettingsPageHeader("关于")
         } footer: {
             Text("Yowave 是开源的第三方音乐播放器，以 GNU AGPL v3.0 发布，使用并参考了多个开源项目。内容版权归原权利人所有。")
         }
