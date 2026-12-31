@@ -373,6 +373,10 @@ struct SearchView: View {
         }
         .modifier(SystemSearchField(text: $searchText, presented: $searchPresented,
                                    enabled: phoneLayout.isEnabled))
+        // The system search field floats above the keyboard; letting the
+        // keyboard shrink this page pushed the lifted title up into the
+        // status bar. The keyboard overlays the page instead.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .appTabRootNavigationTitle(searchText.isEmpty
                                 ? String(localized: "搜索")
                                 : String(localized: "搜索：\(searchText)"))
