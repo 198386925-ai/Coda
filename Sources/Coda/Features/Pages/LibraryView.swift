@@ -209,21 +209,17 @@ struct LibraryView: View {
             // never presses into the name.
             let pull = min(rawOffset < 0 ? -rawOffset : 0, 120)
             let suction = min(offset / 135, 1)
-            // No Dynamic Island (small safe area): no neck to a
-            // nonexistent cutout; the avatar just shrinks away.
-            let hasIsland = safeTop > 50
             let row = safeTop - 22
-            // Local coordinates: origin at the header block's top-left.
             let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
-            let island = CGRect(x: geo.size.width / 2 - 62.5,
-                                y: localY(11), width: 125, height: 37)
+            // No island suction: the avatar rides up with the content
+            // and fades out before it reaches the island. No black
+            // neck, no half-sucked avatar hanging under the cutout.
             let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull * 0.6))
-            let avatarCenter = CGPoint(
-                x: avatarRest.x,
-                y: avatarRest.y + (island.midY - avatarRest.y) * suction)
-            let avatarRadius = 60 * pow(1 - suction, 0.85) * (1 + min(pull, 90) / 450)
+            let avatarCenter = CGPoint(x: avatarRest.x, y: avatarRest.y - offset)
+            let avatarRadius = 60 * (1 + min(pull, 90) / 450)
+            let avatarAlpha = 1 - smoothstep(0, 50, offset)
             let nameRestY = row + 135
-            let nameLockY = row - 6.8
+            let nameLockY = row - 8.35
             let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
@@ -234,10 +230,6 @@ struct LibraryView: View {
             // fully opaque before the name locks (~142pt), so playlist
             // rows never cross the locked name/platform text.
             let pocket = smoothstep(106, 138, offset)
-            // Neck layer fades in over the first points of scroll so
-            // it is fully black by the time the shapes join at 0.299.
-            let neckAlpha = smoothstep(0.5, 8, offset)
-                * (1 - smoothstep(0.96, 1, suction))
             // Name width: nearly full at rest, leaving the gear its
             // room only once locked; long names scale, never truncate.
             let nameWidth = max(160, geo.size.width - 32 - shrink * 108)
@@ -262,16 +254,6 @@ struct LibraryView: View {
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
-                if hasIsland, suction >= 0.299, avatarRadius > 0.5 {
-                    // No soft shadow/blur copy: hard neck only.
-                    // Even-odd hole: black stops at the photo's edge.
-                    neckPath(island: island, avatarCenter: avatarCenter,
-                             radius: avatarRadius, suction: suction)
-                        .fill(Color.black, style: FillStyle(eoFill: true))
-                        .opacity(neckAlpha)
-                        .allowsHitTesting(false)
-                }
-
                 if avatarRadius > 0.5 {
                     ZStack {
                         if let entry = entries.first {
@@ -283,12 +265,11 @@ struct LibraryView: View {
                             Image(systemName: "person.crop.circle.fill")
                                 .resizable().scaledToFill().foregroundStyle(.secondary)
                         }
-                        Circle().fill(Color.black)
-                            .opacity(smoothstep(0.35, 0.95, suction))
                     }
                     .frame(width: avatarRadius * 2, height: avatarRadius * 2)
                     .clipShape(Circle())
                     .position(avatarCenter)
+                    .opacity(avatarAlpha)
                     .onTapGesture { if suction < 0.1 { showSettings = true } }
                     .allowsHitTesting(suction < 0.1)
                 }
@@ -313,14 +294,23 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Text(entries.isEmpty ? "Yowave"
-                         : entries.map(\.provider.name).joined(separator: " · "))
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(width: nameWidth, height: 20)
-                        .scaleEffect(platformScale)
+                    // Logged-in platforms show as icons, not text.
+                    Group {
+                        if entries.isEmpty {
+                            Text("Yowave")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            HStack(spacing: 8) {
+                                ForEach(entries) { entry in
+                                    PlatformMark(provider: entry.provider, size: 16)
+                                }
+                            }
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: nameWidth, height: 20)
+                    .scaleEffect(platformScale)
                 }
                 .position(x: geo.size.width / 2,
                           y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
@@ -329,112 +319,6 @@ struct LibraryView: View {
         }
     }
 
-    /// The neck between island and avatar, geometry reimplemented from
-    /// Regram's suction shape: each side is one cubic from a foot on the
-    /// island capsule's outline to a point on the avatar's edge at
-    /// `avatarAngle` from its top, leaving and arriving along the two
-    /// outlines so the sides are concave and hug the shrinking avatar.
-    /// Foot spread, angle and handle lengths (in avatar radii) follow
-    /// their fitted table, interpolated over suction; the shapes join at
-    /// 0.299 and the neck wraps the whole avatar by 0.85.
-    private func neckPath(island: CGRect, avatarCenter: CGPoint,
-                          radius r: CGFloat, suction: CGFloat) -> Path {
-        // (suction, islandSpread, avatarAngle, islandHandle, avatarHandle)
-        let table: [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
-            (0.299, 0.699, 0.525, 0.925, 0.600),
-            (0.304, 0.703, 0.551, 0.725, 0.575),
-            (0.309, 0.707, 0.576, 0.650, 0.525),
-            (0.319, 0.739, 0.623, 0.450, 0.600),
-            (0.35, 0.977, 0.747, 0.350, 0.725),
-            (0.4, 1.218, 0.892, 0.425, 0.700),
-            (0.45, 1.357, 1.008, 0.450, 0.675),
-            (0.5, 1.442, 1.134, 0.425, 0.650),
-            (0.55, 1.511, 1.274, 0.400, 0.625),
-            (0.6, 1.683, 1.434, 0.425, 0.675),
-            (0.65, 1.844, 1.627, 0.500, 0.775),
-            (0.7, 1.994, 1.877, 0.575, 0.950),
-            (0.75, 2.076, 2.160, 0.825, 1.225),
-            (0.8, 2.117, 2.478, 0.975, 1.100),
-            (0.85, 2.173, 3.142, 1.200, 1.075),
-            (1.0, 2.173, 3.142, 1.200, 1.075),
-        ]
-        let s = min(max(suction, table[0].0), 1)
-        var neck = table[table.count - 1]
-        for i in 1..<table.count where s <= table[i].0 {
-            let lo = table[i - 1], hi = table[i]
-            let t = (s - lo.0) / max(0.0001, hi.0 - lo.0)
-            neck = (s,
-                    lo.1 + (hi.1 - lo.1) * t,
-                    lo.2 + (hi.2 - lo.2) * t,
-                    lo.3 + (hi.3 - lo.3) * t,
-                    lo.4 + (hi.4 - lo.4) * t)
-            break
-        }
-        let corner = min(island.width, island.height) / 2
-        let halfStraight = max(0, island.width / 2 - corner)
-        let x0 = min(max(avatarCenter.x, island.midX - halfStraight),
-                     island.midX + halfStraight)
-        // A foot `distance` along the capsule outline from x0 toward `side`:
-        // its point, the outline direction back toward the centre line, and
-        // a point 2pt inside the capsule.
-        func foot(_ distance: CGFloat, side: CGFloat)
-            -> (point: CGPoint, inward: CGPoint, inside: CGPoint) {
-            let straight = halfStraight - side * (x0 - island.midX)
-            let phi = distance <= straight ? 0
-                : min(CGFloat.pi / 2, (distance - straight) / max(0.0001, corner))
-            let point = distance <= straight
-                ? CGPoint(x: x0 + side * distance, y: island.maxY)
-                : CGPoint(x: island.midX + side * (halfStraight + corner * sin(phi)),
-                          y: island.midY + corner * cos(phi))
-            let depth = min(2, corner * 0.5)
-            return (point,
-                    CGPoint(x: -side * cos(phi), y: sin(phi)),
-                    CGPoint(x: point.x - side * depth * sin(phi),
-                            y: point.y - depth * cos(phi)))
-        }
-        let left = foot(max(0, neck.1 * r), side: -1)
-        let right = foot(max(0, neck.1 * r), side: 1)
-        let sinA = sin(neck.2), cosA = cos(neck.2)
-        // With the avatar inside the island the meeting points stay on the
-        // line 1pt over its bottom and the handles shrink to nothing.
-        let floorY = island.maxY - 1
-        let meetY = avatarCenter.y - r * cosA
-        let handleScale = min(max((meetY - floorY) / 2, 0), 1)
-        let attachY = max(floorY, meetY)
-        let p2 = CGPoint(x: avatarCenter.x - r * sinA, y: attachY)
-        let p3 = CGPoint(x: avatarCenter.x + r * sinA, y: attachY)
-        let islandHandle = neck.3 * r * handleScale
-        let avatarHandle = neck.4 * r * handleScale
-
-        var path = Path()
-        // No island capsule drawn: the estimated frame never matches
-        // the real cutout exactly and showed as a black shadow halo
-        // around the island. Only the neck below the feet is filled.
-        path.move(to: left.point)
-        path.addLine(to: left.inside)
-        path.addLine(to: right.inside)
-        path.addLine(to: right.point)
-        path.addCurve(
-            to: p3,
-            control1: CGPoint(x: right.point.x + islandHandle * right.inward.x,
-                              y: right.point.y + islandHandle * right.inward.y),
-            control2: CGPoint(x: p3.x - avatarHandle * cosA,
-                              y: p3.y - avatarHandle * sinA))
-        path.addLine(to: p2)
-        path.addCurve(
-            to: left.point,
-            control1: CGPoint(x: p2.x + avatarHandle * cosA,
-                              y: p2.y - avatarHandle * sinA),
-            control2: CGPoint(x: left.point.x + islandHandle * left.inward.x,
-                              y: left.point.y + islandHandle * left.inward.y))
-        path.closeSubpath()
-        // Hole for the photo, filled even-odd by the caller.
-        let hole = max(0, r - 0.5)
-        path.addEllipse(in: CGRect(x: avatarCenter.x - hole,
-                                   y: avatarCenter.y - hole,
-                                   width: hole * 2, height: hole * 2))
-        return path
-    }
 }
 
 private struct IdentityScrollClip: ViewModifier {
