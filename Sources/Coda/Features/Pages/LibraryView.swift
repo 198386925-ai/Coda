@@ -15,7 +15,7 @@ struct LibraryView: View {
     /// pull-down cannot pollute it.
     /// Global Y of the safe area top (navigation bar bottom), measured
     /// once from the page frame; it does not move while scrolling.
-    @State private var safeTop: CGFloat = 103
+    @State private var safeTop: CGFloat? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -108,6 +108,9 @@ struct LibraryView: View {
                 }
                     .padding(.horizontal, phoneLayout.contentInset)
                     .padding(.top, 12)
+                    // Identity (and its pocket) draw above the playlist
+                    // sections below, so rows cannot cross the locked name.
+                    .zIndex(10)
                 if !aggregate.providers.isEmpty { AggregateLibrarySections() }
                 PlayerClearanceSpacer()
             }
@@ -181,11 +184,18 @@ struct LibraryView: View {
         GeometryReader { geo in
             let entries = LibraryAccountEntry.enabled
             let headerTop = geo.frame(in: .global).minY
+            // Until the safe area is measured, pose at rest: no jump
+            // from an assumed value on the first frame.
+            let safeTop = safeTop ?? (headerTop - 12)
             let restTop = safeTop + 12
-            let rawOffset = restTop - headerTop
+            let measuredOffset = restTop - headerTop
+            // Sub-2pt inset noise at rest is not scroll.
+            let rawOffset = abs(measuredOffset) < 2 ? 0 : measuredOffset
             let offset = max(0, rawOffset)
-            // Pull-down: identity follows at 0.6 like the original.
-            let pull = rawOffset < 0 ? -rawOffset * 0.6 : 0
+            // Pull-down: identity follows the content in full so it
+            // never separates from the shortcuts; avatar stretches a
+            // little like the original.
+            let pull = rawOffset < 0 ? -rawOffset : 0
             let suction = min(offset / 135, 1)
             let row = safeTop - 22
             // Local coordinates: origin at the header block's top-left.
@@ -196,7 +206,7 @@ struct LibraryView: View {
             let avatarCenter = CGPoint(
                 x: avatarRest.x,
                 y: avatarRest.y + (island.midY - avatarRest.y) * suction)
-            let avatarRadius = 60 * pow(1 - suction, 0.85)
+            let avatarRadius = 60 * pow(1 - suction, 0.85) + min(pull * 0.12, 12)
             let nameRestY = row + 135
             let nameLockY = row - 6.8
             let nameY = max(nameLockY, nameRestY - offset) + pull
@@ -208,19 +218,25 @@ struct LibraryView: View {
             // Content top reaches the collapsed head bottom (row+18)
             // after ~154pt; fade the pocket in over the last 20pt.
             let pocket = smoothstep(134, 154, offset)
-            let neckAlpha = smoothstep(0.5, 8, offset)
+            let neckAlpha = smoothstep(0.299, 0.37, suction)
                 * (1 - smoothstep(0.96, 1, suction))
 
             ZStack {
-                LinearGradient(
-                    stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
-                            .init(color: Theme.LikedMusic.background(colorScheme), location: 0.72),
-                            .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
-                    startPoint: .top, endPoint: .bottom)
+                // Frosted pocket, not a flat colour band: material
+                // masked to fade out at its bottom edge, covering the
+                // whole top region so unclipped content cannot show
+                // through around the island or behind the locked name.
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .mask(LinearGradient(
+                        stops: [.init(color: .black, location: 0),
+                                .init(color: .black, location: 0.78),
+                                .init(color: .clear, location: 1)],
+                        startPoint: .top, endPoint: .bottom))
                     .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: safeTop + 24)
+                           height: safeTop + 32)
                     .position(x: geo.size.width / 2,
-                              y: localY((safeTop + 24) / 2))
+                              y: localY((safeTop + 32) / 2))
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
@@ -258,16 +274,18 @@ struct LibraryView: View {
                         Text(entry.nickname)
                             .font(.system(size: 28, weight: .bold))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(width: max(120, geo.size.width - 140), height: 34)
                             .scaleEffect(nameScale)
-                            .frame(height: 34)
                     } else {
                         Button { showLogin = true } label: {
                             Text("登录 Yowave")
                                 .font(.system(size: 28, weight: .bold))
                                 .foregroundStyle(Theme.accent)
                                 .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(width: max(120, geo.size.width - 140), height: 34)
                                 .scaleEffect(nameScale)
-                                .frame(height: 34)
                         }
                         .buttonStyle(.plain)
                     }
@@ -276,12 +294,13 @@ struct LibraryView: View {
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(width: max(120, geo.size.width - 140), height: 20)
                         .scaleEffect(platformScale)
-                        .frame(height: 20)
                 }
                 .position(x: geo.size.width / 2,
                           y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
-                .allowsHitTesting(entries.isEmpty)
+                .allowsHitTesting(entries.isEmpty && shrink < 0.5)
             }
         }
     }
