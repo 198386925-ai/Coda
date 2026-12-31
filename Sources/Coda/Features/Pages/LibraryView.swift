@@ -237,8 +237,6 @@ struct LibraryView: View {
             // it is fully black by the time the shapes join at 0.299.
             let neckAlpha = smoothstep(0.5, 8, offset)
                 * (1 - smoothstep(0.96, 1, suction))
-            // Soft bridge blur grows as the neck forms.
-            let neckBlur = 4 + 20 * smoothstep(0.299, 0.85, suction)
             // Name width: nearly full at rest, leaving the gear its
             // room only once locked; long names scale, never truncate.
             let nameWidth = max(160, geo.size.width - 32 - shrink * 108)
@@ -264,22 +262,7 @@ struct LibraryView: View {
                     .allowsHitTesting(false)
 
                 if hasIsland, suction >= 0.299, avatarRadius > 0.5 {
-                    // Soft bridge: a blurred copy under the hard shape
-                    // feathers the neck into island and avatar, plus a
-                    // soft shade under the island.
-                    neckPath(island: island, avatarCenter: avatarCenter,
-                             radius: avatarRadius, suction: suction)
-                        .fill(Color.black, style: FillStyle(eoFill: true))
-                        .blur(radius: neckBlur)
-                        .opacity(neckAlpha * 0.55)
-                        .allowsHitTesting(false)
-                    Ellipse()
-                        .fill(Color.black.opacity(0.18))
-                        .frame(width: island.width + 36, height: 44)
-                        .blur(radius: 14)
-                        .position(x: island.midX, y: island.maxY + 8)
-                        .opacity(neckAlpha)
-                        .allowsHitTesting(false)
+                    // No soft shadow/blur copy: hard neck only.
                     // Even-odd hole: black stops at the photo's edge.
                     neckPath(island: island, avatarCenter: avatarCenter,
                              radius: avatarRadius, suction: suction)
