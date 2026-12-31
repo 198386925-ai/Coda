@@ -2134,6 +2134,36 @@ private extension EnvironmentValues {
     }
 }
 
+
+/// Kumone-style three small lines under the cover: previous, current
+/// (17 bold), next (14, dim), centred. Tapping opens the lyric page.
+private struct CoverThreeLineLyrics: View {
+    let onTap: () -> Void
+    @EnvironmentObject private var player: PlayerService
+    @ObservedObject private var cursor = PlayerService.shared.lyricsCursor
+
+    var body: some View {
+        let lines = player.lyrics?.lines ?? []
+        let active = cursor.activeIndex ?? 0
+        Button(action: onTap) {
+            VStack(spacing: 4) {
+                ForEach([-1, 0, 1], id: \.self) { delta in
+                    let index = active + delta
+                    Text(lines.indices.contains(index) ? lines[index].text : " ")
+                        .font(.system(size: delta == 0 ? 17 : 14,
+                                      weight: delta == 0 ? .bold : .regular))
+                        .foregroundStyle(.white.opacity(delta == 0 ? 1 : 0.45))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("打开歌词")
+    }
+}
+
 #if os(macOS)
 /// The player's top handle: click to close, or drag down to pull the player
 /// away and release past the threshold to close it.
@@ -2175,35 +2205,6 @@ private struct DesktopPlayerHandle: View {
             .accessibilityHint("向下拖动或点按以收起")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { close() }
-    }
-}
-
-/// Kumone-style three small lines under the cover: previous, current
-/// (17 bold), next (14, dim), centred. Tapping opens the lyric page.
-private struct CoverThreeLineLyrics: View {
-    let onTap: () -> Void
-    @EnvironmentObject private var player: PlayerService
-    @ObservedObject private var cursor = PlayerService.shared.lyricsCursor
-
-    var body: some View {
-        let lines = player.lyrics?.lines ?? []
-        let active = cursor.activeIndex ?? 0
-        Button(action: onTap) {
-            VStack(spacing: 4) {
-                ForEach([-1, 0, 1], id: \.self) { delta in
-                    let index = active + delta
-                    Text(lines.indices.contains(index) ? lines[index].text : " ")
-                        .font(.system(size: delta == 0 ? 17 : 14,
-                                      weight: delta == 0 ? .bold : .regular))
-                        .foregroundStyle(.white.opacity(delta == 0 ? 1 : 0.45))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("打开歌词")
     }
 }
 #endif
