@@ -69,7 +69,7 @@ struct AppleMusicLyricsColumn: View {
     #endif
     @State private var seekFeedback: LyricSeekFeedback?
 
-    private let anchor = UnitPoint(x: 0.5, y: 0.36)
+    private let anchor = UnitPoint(x: 0.5, y: 0.5)
 
     /// The Mac jumps the scroll view and slides the rows from their old places.
     /// The lazy stack unmounts whatever leaves the scroll view, so departing
@@ -110,7 +110,7 @@ struct AppleMusicLyricsColumn: View {
 
     private func primaryFontSize(width: CGFloat) -> CGFloat {
         // Whole points: a live resize must not retypeset every row each frame.
-        min(48, max(36, 36 + (width - 600) * 0.035)).rounded()
+        min(34, max(26, 26 + (width - 600) * 0.02)).rounded()
     }
 
     var body: some View {
@@ -118,7 +118,7 @@ struct AppleMusicLyricsColumn: View {
             let fontSize = primaryFontSize(width: viewport.size.width)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 25 * fontSize / 36) {
+                    LazyVStack(alignment: .leading, spacing: 22 * fontSize / 26) {
                         Color.clear.frame(height: viewport.size.height * anchor.y + overscan)
                         ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                             AppleMusicLyricRow(
@@ -164,7 +164,7 @@ struct AppleMusicLyricsColumn: View {
                         }
                         Color.clear.frame(height: viewport.size.height * (1 - anchor.y))
                     }
-                    .padding(.horizontal, flushPanelEdges ? 0 : 28)
+                    .padding(.horizontal, flushPanelEdges ? 12 : 36)
                     .coordinateSpace(name: "appleMusicLyricContent")
                     .background {
                         GeometryReader { content in
@@ -830,17 +830,15 @@ private struct AppleMusicLyricRow: View, Equatable {
     private var opacity: Double {
         if isActive || isSeekTarget { return 1 }
         if isBrowsing || contrast == .increased { return 0.72 }
-        return distance < 0 ? 0.30 : max(0.30, 0.58 - Double(abs(distance)) * 0.055)
+        return 0.45
     }
 
     private var blur: CGFloat {
-        guard !isActive, !isSeekTarget, !isBrowsing, contrast != .increased,
-              !blurGate.suppressed else { return 0 }
-        return min(3.5, CGFloat(abs(distance)) * 0.65)
+        return 0
     }
 
     private var glows: Bool {
-        isActive && !(settings.verbatimLyrics && line.words?.isEmpty == false)
+        false
     }
 
     private var annotationFont: Font {
@@ -915,7 +913,7 @@ private struct AppleMusicLyricRow: View, Equatable {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .opacity(opacity)
-            .scaleEffect(isActive || isBrowsing || isSeekTarget ? 1 : 0.98, anchor: .leading)
+            .scaleEffect(isActive || isSeekTarget ? 1 : 21.0 / 26.0, anchor: .leading)
             // A transparent shadow still costs an offscreen pass per visible row.
             // Karaoke glyphs carry their own glow; blurring the whole row again
             // on every wipe frame drops frames.
