@@ -28,9 +28,16 @@ struct LibraryView: View {
         .modifier(IdentityScrollClip(enabled: isPhone))
         .background(GeometryReader { geo in
             Color.clear
-                .onAppear { safeTop = geo.frame(in: .global).minY + geo.safeAreaInsets.top }
+                // The page frame already starts at the safe area top and
+                // the proxy still reports the full top inset, so adding
+                // them double-counts one safe area (~103pt): at rest the
+                // offset read ~103 and the avatar was already sucked
+                // into the island. Take whichever is larger; both name
+                // the same line in the same global coordinates as the
+                // header frame, so the rest offset is exactly 0.
+                .onAppear { safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top) }
                 .onChange(of: geo.safeAreaInsets.top) { _ in
-                    safeTop = geo.frame(in: .global).minY + geo.safeAreaInsets.top
+                    safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
                 }
         })
         .textCase(nil)
