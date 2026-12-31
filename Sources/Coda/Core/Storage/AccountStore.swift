@@ -198,9 +198,16 @@ final class AccountStore: ObservableObject {
         let playlists = await Self.attempt { try await MusicLibrary.userPlaylists(uid: uid) }
         guard libraryRefresh.accepts(ticket), binding == currentAuthenticationFingerprint else { return }
         let fetchedPlaylists = try? playlists.get()
+        // Show the playlists at once; the liked list (which on Qishui
+        // pulls the whole liked playlist) must not hold them back.
+        if let fetchedPlaylists, libraryRefresh.accepts(ticket),
+           binding == currentAuthenticationFingerprint, profile?.userId == uid {
+            userPlaylists = fetchedPlaylists.map(PlatformCatalogStore.shared.applyingLikedCover)
+            libraryRevision += 1
+            saveSnapshot()
+        }
         let liked = await Self.attempt { try await MusicLibrary.likedTrackIDs(uid: uid, among: fetchedPlaylists ?? userPlaylists) }
         guard libraryRefresh.accepts(ticket), binding == currentAuthenticationFingerprint, profile?.userId == uid else { return }
-        if let fetchedPlaylists { userPlaylists = fetchedPlaylists.map(PlatformCatalogStore.shared.applyingLikedCover) }
         let fetchedLiked = try? liked.get()
         let likesSettled = mutation == mutationRevision && pendingLikes == 0 && pendingPlatformLikes.isEmpty
         if let fetchedLiked, likesSettled {
