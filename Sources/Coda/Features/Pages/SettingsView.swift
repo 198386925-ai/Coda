@@ -161,6 +161,9 @@ private struct SettingsPageForm<Content: View>: View {
             Group { content }
                 .pageFormRows()
         }
+        // Form-level (not Section-level) so the account cards' 0.5pt
+        // spacer rows really flatten instead of taking a full 44pt row.
+        .environment(\.defaultMinListRowHeight, 0.5)
         .modifier(SettingsSectionSpacing())
         .pageFormStyle()
         .nativeTabBarScrolling()
