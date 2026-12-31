@@ -167,12 +167,12 @@ private struct SettingsPageForm<Content: View>: View {
     }
 }
 
-/// Settings groups sit 16pt apart instead of the grouped form's wide gap.
+/// Settings groups sit 8pt apart; account cards' top/bottom gaps match.
 private struct SettingsSectionSpacing: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 17.0, *) {
-            content.listSectionSpacing(16)
+            content.listSectionSpacing(8)
         } else {
             content
         }
