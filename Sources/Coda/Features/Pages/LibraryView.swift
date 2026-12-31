@@ -406,8 +406,9 @@ struct LibraryView: View {
         let avatarHandle = neck.4 * r * handleScale
 
         var path = Path()
-        path.addRoundedRect(in: island,
-                            cornerSize: CGSize(width: corner, height: corner))
+        // No island capsule drawn: the estimated frame never matches
+        // the real cutout exactly and showed as a black shadow halo
+        // around the island. Only the neck below the feet is filled.
         path.move(to: left.point)
         path.addLine(to: left.inside)
         path.addLine(to: right.inside)
