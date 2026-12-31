@@ -170,7 +170,9 @@ final class SearchViewModel: ObservableObject {
                     updateCardPage(tab, count: playlists.count, total: result.playlistCount, limit: 50)
                 }
             }
-            snapshots[tab] = Snapshot(songs: songs, artists: artists, albums: albums, playlists: playlists, songOffset: songOffset, hasMoreSongs: hasMoreSongs, cardPages: cardPages)
+            if !(songs.isEmpty && artists.isEmpty && albums.isEmpty && playlists.isEmpty) {
+                snapshots[tab] = Snapshot(songs: songs, artists: artists, albums: albums, playlists: playlists, songOffset: songOffset, hasMoreSongs: hasMoreSongs, cardPages: cardPages)
+            }
             loadedTabs.insert(tab)
         } catch {
             guard !Task.isCancelled, generation == request else { return }
@@ -203,7 +205,7 @@ final class SearchViewModel: ObservableObject {
             let additions = page.filter { seen.insert($0.id).inserted }
             songs.append(contentsOf: additions)
             songOffset += page.count
-            hasMoreSongs = !additions.isEmpty && page.count == limit
+            hasMoreSongs = page.count == limit
                 && (result.songCount.map { songOffset < $0 } ?? true)
             snapshots[activeTab] = Snapshot(songs: songs, artists: artists, albums: albums,
                 playlists: playlists, songOffset: songOffset, hasMoreSongs: hasMoreSongs, cardPages: cardPages)
@@ -255,7 +257,7 @@ final class SearchViewModel: ObservableObject {
             }
             let offset = page.offset + count
             cardPages[kind] = CardPage(offset: offset,
-                hasMore: added > 0 && count == limit && (total.map { offset < $0 } ?? true))
+                hasMore: count == limit && (total.map { offset < $0 } ?? true))
             snapshots[activeTab] = Snapshot(songs: songs, artists: artists, albums: albums,
                 playlists: playlists, songOffset: songOffset, hasMoreSongs: hasMoreSongs, cardPages: cardPages)
         } catch {
@@ -321,6 +323,14 @@ final class SearchSession: ObservableObject {
         for model in [single, merged] + platforms.values { model.setQuery(newQuery) }
     }
 
+    /// Switching platform clears every model's results so nothing from
+    /// the previous platform shows, and in-flight replies are dropped
+    /// by the generation bump in reset().
+    func scopeChanged() {
+        for model in [single, merged] + platforms.values { model.reset() }
+        aggregate.reset()
+    }
+
     /// The platform order changed: every merged result may be out of date.
     func platformsChanged(to providers: [MusicProvider]) {
         if case .platform(let provider) = scope, !providers.contains(provider) { scope = .all }
@@ -357,11 +367,17 @@ struct SearchView: View {
         _searchText = State(initialValue: query)
     }
 
+    private var selectedSuggestionProvider: MusicProvider {
+        if case .platform(let provider) = session.scope { return provider }
+        return MusicProviderContext.shared.current
+    }
+
     var body: some View {
         searchPage
         .onSubmit(of: .search) {
             remember(searchText)
             session.setQuery(searchText)
+            searchPresented = false
             #if os(iOS)
             if UIDevice.current.userInterfaceIdiom == .pad, iPadChrome == .legacy {
                 searchFocused = false
@@ -377,20 +393,19 @@ struct SearchView: View {
         // keyboard shrink this page pushed the lifted title up into the
         // status bar. The keyboard overlays the page instead.
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .appTabRootNavigationTitle(searchText.isEmpty
-                                ? String(localized: "搜索")
-                                : String(localized: "搜索：\(searchText)"))
+        .appTabRootNavigationTitle(String(localized: "搜索"))
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
+        .onChange(of: session.scope) { _ in session.scopeChanged() }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(searchText)") {
             searchKeywords = []
-            let provider = MusicProviderContext.shared.current
+            let provider = selectedSuggestionProvider
             let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard provider.supports(.searchSuggestions) else { return }
             do {
                 try await Task.sleep(for: .milliseconds(250))
                 let items = try await SearchKeywords.load(provider: provider, keyword: keyword)
                 guard !Task.isCancelled, keyword == searchText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-                searchKeywords = Array(items.filter { $0 != keyword }.prefix(8))
+                searchKeywords = Array(NSOrderedSet(array: items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != keyword }).array as? [String] ?? []).prefix(8).map { $0 }
             } catch { }
         }
     }
@@ -472,7 +487,7 @@ struct SearchView: View {
         ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 #if os(iOS)
-                AppTabRootTitleHeader(pageGapBelow: Theme.Spacing.section + 8)
+                AppTabRootTitleHeader(pageGapBelow: Theme.Spacing.section)
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     inlineSearchField
                         .padding(.horizontal, phoneLayout.contentInset)
@@ -487,7 +502,7 @@ struct SearchView: View {
                         .aboveHorizontalScroller()
                 }
                 #endif
-                if !searchText.isEmpty, MusicProviderContext.shared.current.supports(.searchSuggestions) {
+                if !searchText.trimmingCharacters(in: .whitespaces).isEmpty, selectedSuggestionProvider.supports(.searchSuggestions) {
                     keywordChips
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("searchKeywordChips")
@@ -498,7 +513,7 @@ struct SearchView: View {
                     let aggregating = !mode.searchProviders.isEmpty
                     let model = session.model(aggregating: aggregating)
                     if aggregating { scopePicker }
-                    SearchTabPicker(model: model)
+                    SearchTabPicker(model: model, provider: selectedSuggestionProvider)
                     SearchResultsView(model: model, query: searchText,
                                       merged: aggregating && session.scope == .all ? session : nil,
                                       providers: mode.searchProviders,
@@ -513,6 +528,7 @@ struct SearchView: View {
             .appTabRootTitleLift()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollDismissesKeyboard(.immediately)
     }
 
     /// Shared scrolling gives the row room for a finger's contact radius on
@@ -551,6 +567,7 @@ struct SearchView: View {
     private func applyKeyword(_ keyword: String) {
         remember(keyword)
         searchFocused = false
+        searchPresented = false
         searchText = keyword
         session.setQuery(keyword)
     }
@@ -625,6 +642,7 @@ struct SearchView: View {
                 }
                 .padding(.horizontal, 24)
             }
+            if history.isEmpty && searchKeywords.isEmpty {
             VStack(spacing: 16) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 48, weight: .light)).foregroundStyle(.tertiary)
@@ -634,18 +652,17 @@ struct SearchView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, 60).padding(.horizontal, 32).padding(.bottom, 20)
+            }
         }
         .task {
-            guard autoFocus else { return }
-            await Task.yield()
-            searchPresented = true
-            searchFocused = true
+            // Entering search never raises the keyboard on its own;
+            // tapping the search field does.
         }
     }
 
     private var scopePicker: some View {
         Picker("", selection: $session.scope) {
-            Text("综合").tag(SearchSession.Scope.all)
+            Text("全部平台").tag(SearchSession.Scope.all)
             ForEach(mode.searchProviders) { provider in
                 Text(provider.shortName).tag(SearchSession.Scope.platform(provider))
             }
@@ -679,16 +696,20 @@ private struct SystemSearchField: ViewModifier {
 
 private struct SearchTabPicker: View {
     @ObservedObject var model: SearchViewModel
+    var provider: MusicProvider = MusicProviderContext.shared.current
 
     var body: some View {
         Picker("", selection: $model.tab) {
-            ForEach(SearchViewModel.Tab.allCases.filter { SearchViewModel.supports($0, provider: MusicProviderContext.shared.current) }) { tab in
+            ForEach(SearchViewModel.Tab.allCases.filter { SearchViewModel.supports($0, provider: provider) }) { tab in
                 Text(LocalizedStringKey(tab.rawValue)).tag(tab)
             }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .padding(.horizontal, Theme.Layout.contentInset)
+        .onChange(of: provider) { newProvider in
+            if !SearchViewModel.supports(model.tab, provider: newProvider) { model.tab = .all }
+        }
     }
 }
 
@@ -781,7 +802,15 @@ private struct SearchResultsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: model.tab == .all ? HomeLayout.sectionSpacing : 0) {
             if merged != nil, !aggregate.failedProviders.isEmpty, model.errorMessage == nil { failureNotice }
-            if let error = model.errorMessage {
+            if let error = model.errorMessage, !currentEmpty {
+                HStack(spacing: Theme.Spacing.control) {
+                    Text(error).foregroundStyle(.secondary).lineLimit(1)
+                    Button("重试") { Task { await model.load(tab: model.tab) } }
+                }
+                .font(Theme.Typography.secondary)
+                .padding(.horizontal, Theme.Layout.contentInset)
+            }
+            if let error = model.errorMessage, currentEmpty {
                 ErrorStateView(message: error) { Task { await model.load(tab: model.tab) } }
                     .frame(minHeight: 300)
             } else if isPending {
@@ -804,9 +833,6 @@ private struct SearchResultsView: View {
         .contentCrossfade(on: model.tab)
         .loadingCrossfade(isPending)
         .task(id: LoadKey(tab: model.tab, query: query, providers: merged == nil ? [] : providers)) {
-            if !model.loadedTabs.contains(model.tab) {
-                do { try await Task.sleep(nanoseconds: 400_000_000) } catch { return }
-            }
             await model.load(tab: model.tab)
         }
     }
@@ -866,7 +892,8 @@ private struct SearchResultsView: View {
             Button("加载更多失败，点击重试") {
                 Task { await model.loadMoreSongs() }
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .buttonStyle(.bordered)
         }
     }
 
@@ -912,19 +939,31 @@ private struct SearchResultsView: View {
                     .frame(minHeight: 300)
             }
         case .songs:
+            if model.songs.isEmpty, !model.isLoading {
+                EmptyStateView(icon: "magnifyingglass", title: "没有找到相关单曲").frame(minHeight: 300)
+            }
             songResults(model.songs)
             songPageFooter
         case .artists:
+            if model.artists.isEmpty, !model.isLoading {
+                EmptyStateView(icon: "magnifyingglass", title: "没有找到相关歌手").frame(minHeight: 300)
+            }
             CardGrid(minWidth: 140, fixedColumnWidth: false) {
                 artistCards(model.artists)
             }
             .padding(.horizontal, Theme.Layout.contentInset)
         case .albums:
+            if model.albums.isEmpty, !model.isLoading {
+                EmptyStateView(icon: "magnifyingglass", title: "没有找到相关专辑").frame(minHeight: 300)
+            }
             CardGrid {
                 albumCards(model.albums)
             }
             .padding(.horizontal, Theme.Layout.contentInset)
         case .playlists:
+            if model.playlists.isEmpty, !model.isLoading {
+                EmptyStateView(icon: "magnifyingglass", title: "没有找到相关歌单").frame(minHeight: 300)
+            }
             CardGrid {
                 playlistCards(model.playlists)
             }
@@ -947,9 +986,12 @@ private struct SearchResultsView: View {
                     Text(artist.name)
                         .font(Theme.Typography.body.weight(.medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(minHeight: 40, alignment: .top)
                 }
-                .frame(width: SearchLayout.artistSize)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.cardPress)
             .contextMenu { versionMenu(aggregate.versions.artists[artist.id]) { .artist($0.id) } }
