@@ -671,8 +671,21 @@ extension String {
             return components.url
         }
         if Self.isByteDanceImageHost(host) {
-            // Keep the CDN path and query intact; ImageCache uses the local
-            // fragment to distinguish decoded sizes of the same response.
+            // Ask the CDN for a thumbnail instead of downloading the
+            // original for a 36pt row: rewrite the tplv resize / c5 size
+            // in the path. Signed URLs keep path and query intact (the
+            // signature would break); ImageCache still bounds the decode
+            // via the local fragment either way.
+            let query = components.percentEncodedQuery?.lowercased() ?? ""
+            if !query.contains("signature") {
+                components.path = components.path
+                    .replacingOccurrences(of: #"-resize:\d+:\d+"#,
+                                          with: "-resize:\(size):\(size)",
+                                          options: .regularExpression)
+                    .replacingOccurrences(of: #"~c5_\d+x\d+"#,
+                                          with: "~c5_\(size)x\(size)",
+                                          options: .regularExpression)
+            }
             components.fragment = "coda-image-pixels=\(size)"
             return components.url
         }
