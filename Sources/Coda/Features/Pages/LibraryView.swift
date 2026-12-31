@@ -39,6 +39,9 @@ struct LibraryView: View {
                 .onChange(of: geo.safeAreaInsets.top) { _ in
                     safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
                 }
+                .onChange(of: geo.size) { _ in
+                    safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
+                }
         })
         .textCase(nil)
         .navigationTitle("")
@@ -196,58 +199,87 @@ struct LibraryView: View {
             let safeTop = safeTop ?? (headerTop - 12)
             let restTop = safeTop + 12
             let measuredOffset = restTop - headerTop
-            // Sub-2pt inset noise at rest is not scroll.
-            let rawOffset = abs(measuredOffset) < 2 ? 0 : measuredOffset
+            // No dead zone: the avatar moves from the first point,
+            // like the original. Landscape has no island suction.
+            let landscape = geo.size.width > 700
+            let rawOffset = landscape ? 0 : measuredOffset
             let offset = max(0, rawOffset)
-            // Pull-down: identity follows the content in full so it
-            // never separates from the shortcuts; avatar stretches a
-            // little like the original.
-            let pull = rawOffset < 0 ? -rawOffset : 0
+            // Pull-down: the whole identity group follows at 0.6,
+            // lagging the content like the original, so the avatar
+            // never presses into the name.
+            let pull = min(rawOffset < 0 ? -rawOffset : 0, 120)
             let suction = min(offset / 135, 1)
+            // No Dynamic Island (small safe area): no neck to a
+            // nonexistent cutout; the avatar just shrinks away.
+            let hasIsland = safeTop > 50
             let row = safeTop - 22
             // Local coordinates: origin at the header block's top-left.
             let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
             let island = CGRect(x: geo.size.width / 2 - 62.5,
                                 y: localY(11), width: 125, height: 37)
-            let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull))
+            let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull * 0.6))
             let avatarCenter = CGPoint(
                 x: avatarRest.x,
                 y: avatarRest.y + (island.midY - avatarRest.y) * suction)
-            let avatarRadius = 60 * pow(1 - suction, 0.85) + min(pull * 0.12, 12)
+            let avatarRadius = 60 * pow(1 - suction, 0.85) * (1 + min(pull, 90) / 450)
             let nameRestY = row + 135
             let nameLockY = row - 6.8
-            let nameY = max(nameLockY, nameRestY - offset) + pull
+            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
             let platformScale = 1 - shrink * (1 - CGFloat(11) / 17)
             let platformGap = 30 - shrink * (30 - 16.7)
-            // Content top reaches the collapsed head bottom (row+18)
-            // after ~154pt; fade the pocket in over the last 20pt.
-            let pocket = smoothstep(134, 154, offset)
-            let neckAlpha = smoothstep(0.299, 0.37, suction)
+            // Pocket fades in late, once the content top reaches the
+            // collapsed head (~166pt), not over the shortcuts.
+            let pocket = smoothstep(146, 166, offset)
+            // Neck layer fades in over the first points of scroll so
+            // it is fully black by the time the shapes join at 0.299.
+            let neckAlpha = smoothstep(0.5, 8, offset)
                 * (1 - smoothstep(0.96, 1, suction))
+            // Soft bridge blur grows as the neck forms.
+            let neckBlur = 4 + 20 * smoothstep(0.299, 0.85, suction)
+            // Name width: nearly full at rest, leaving the gear its
+            // room only once locked; long names scale, never truncate.
+            let nameWidth = max(160, geo.size.width - 32 - shrink * 108)
 
             ZStack {
                 // Frosted pocket, not a flat colour band: material
                 // masked to fade out at its bottom edge, covering the
                 // whole top region so unclipped content cannot show
                 // through around the island or behind the locked name.
+                // Page-background gradient, not material: no visible
+                // band against the page colour, soft bottom edge.
                 Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .mask(LinearGradient(
-                        stops: [.init(color: .black, location: 0),
-                                .init(color: .black, location: 0.78),
-                                .init(color: .clear, location: 1)],
+                    .fill(LinearGradient(
+                        stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
+                                .init(color: Theme.LikedMusic.background(colorScheme), location: 0.72),
+                                .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
                         startPoint: .top, endPoint: .bottom))
                     .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: safeTop + 32)
+                           height: row + 26)
                     .position(x: geo.size.width / 2,
-                              y: localY((safeTop + 32) / 2))
+                              y: localY((row + 26) / 2))
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
-                if suction >= 0.299, avatarRadius > 0.5 {
+                if hasIsland, suction >= 0.299, avatarRadius > 0.5 {
+                    // Soft bridge: a blurred copy under the hard shape
+                    // feathers the neck into island and avatar, plus a
+                    // soft shade under the island.
+                    neckPath(island: island, avatarCenter: avatarCenter,
+                             radius: avatarRadius, suction: suction)
+                        .fill(Color.black, style: FillStyle(eoFill: true))
+                        .blur(radius: neckBlur)
+                        .opacity(neckAlpha * 0.55)
+                        .allowsHitTesting(false)
+                    Ellipse()
+                        .fill(Color.black.opacity(0.18))
+                        .frame(width: island.width + 36, height: 44)
+                        .blur(radius: 14)
+                        .position(x: island.midX, y: island.maxY + 8)
+                        .opacity(neckAlpha)
+                        .allowsHitTesting(false)
                     // Even-odd hole: black stops at the photo's edge.
                     neckPath(island: island, avatarCenter: avatarCenter,
                              radius: avatarRadius, suction: suction)
@@ -273,7 +305,8 @@ struct LibraryView: View {
                     .frame(width: avatarRadius * 2, height: avatarRadius * 2)
                     .clipShape(Circle())
                     .position(avatarCenter)
-                    .allowsHitTesting(false)
+                    .onTapGesture { if suction < 0.1 { showSettings = true } }
+                    .allowsHitTesting(suction < 0.1)
                 }
 
                 VStack(spacing: platformGap - 27) {
@@ -281,8 +314,8 @@ struct LibraryView: View {
                         Text(entry.nickname)
                             .font(.system(size: 28, weight: .bold))
                             .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(width: max(120, geo.size.width - 140), height: 34)
+                            .minimumScaleFactor(0.5)
+                            .frame(width: nameWidth, height: 34)
                             .scaleEffect(nameScale)
                     } else {
                         Button { showLogin = true } label: {
@@ -290,8 +323,8 @@ struct LibraryView: View {
                                 .font(.system(size: 28, weight: .bold))
                                 .foregroundStyle(Theme.accent)
                                 .lineLimit(1)
-                                .truncationMode(.tail)
-                                .frame(width: max(120, geo.size.width - 140), height: 34)
+                                .minimumScaleFactor(0.5)
+                                .frame(width: nameWidth, height: 34)
                                 .scaleEffect(nameScale)
                         }
                         .buttonStyle(.plain)
@@ -301,8 +334,8 @@ struct LibraryView: View {
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(width: max(120, geo.size.width - 140), height: 20)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: nameWidth, height: 20)
                         .scaleEffect(platformScale)
                 }
                 .position(x: geo.size.width / 2,
