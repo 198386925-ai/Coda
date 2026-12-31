@@ -136,7 +136,7 @@ struct LibraryAccountHeader: View {
                     AppIconImage(cornerRadius: 4)
                         .frame(width: 16, height: 16)
                         .accessibilityHidden(true)
-                    Text(verbatim: "Coda")
+                    Text(verbatim: "Yowave")
                         .font(.system(size: 17, weight: .medium))
                         .lineLimit(1)
                 }
@@ -157,7 +157,7 @@ struct LibraryAccountHeader: View {
                 .truncationMode(.tail)
         } else {
             Button(action: onLogin) {
-                Text("登录 Coda")
+                Text("登录 Yowave")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Theme.accent)
                     .lineLimit(1)

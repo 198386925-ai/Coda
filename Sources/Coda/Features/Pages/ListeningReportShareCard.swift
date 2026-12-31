@@ -109,7 +109,7 @@ struct ListeningReportShareSheet: View {
               let png = bitmap.representation(using: .png, properties: [:]) else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "Coda 听歌报告 \(label).png"
+        panel.nameFieldStringValue = "Yowave 听歌报告 \(label).png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try png.write(to: url, options: .atomic) }
         catch { ToastCenter.shared.show(error.localizedDescription) }
@@ -239,7 +239,7 @@ struct ListeningReportShareCard: View {
                     }
                 }
                 Spacer()
-                Text("由 Coda 生成")
+                Text("由 Yowave 生成")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
             }

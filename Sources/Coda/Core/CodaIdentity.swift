@@ -14,7 +14,7 @@ enum CodaIdentity {
     /// Development builds may carry a suffixed identifier (`.dev2` on devices);
     /// all of them share one folder, apart from the release app's.
     static func syncDirectoryName(for bundleIdentifier: String?) -> String {
-        bundleIdentifier?.hasPrefix(developmentBundleIdentifier) == true ? "Coda Dev" : "Coda"
+        bundleIdentifier?.hasPrefix(developmentBundleIdentifier) == true ? "Yowave Dev" : "Yowave"
     }
     static var syncDirectoryName: String { syncDirectoryName(for: Bundle.main.bundleIdentifier) }
     static func keychainService(_ purpose: String) -> String { namespace + "." + purpose }

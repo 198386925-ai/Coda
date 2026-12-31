@@ -13,7 +13,9 @@ struct LibraryView: View {
     /// Global minY of the header block, as measured. The rest position is
     /// derived from the safe area in the overlay, never sampled, so a
     /// pull-down cannot pollute it.
-    @State private var headerY: CGFloat?
+    /// Global Y of the safe area top (navigation bar bottom), measured
+    /// once from the page frame; it does not move while scrolling.
+    @State private var safeTop: CGFloat = 103
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -21,9 +23,16 @@ struct LibraryView: View {
 
     var body: some View {
         libraryPage
-        .overlay {
-            if isPhone { identityOverlay }
-        }
+        // The identity overlay lives in the scroll content and draws
+        // above the viewport into the island; do not clip it there.
+        .modifier(IdentityScrollClip(enabled: isPhone))
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { safeTop = geo.frame(in: .global).minY + geo.safeAreaInsets.top }
+                .onChange(of: geo.safeAreaInsets.top) { _ in
+                    safeTop = geo.frame(in: .global).minY + geo.safeAreaInsets.top
+                }
+        })
         .textCase(nil)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -88,21 +97,15 @@ struct LibraryView: View {
                 // The section spacing, then the account header's top padding.
                 VStack(spacing: 16) {
                     if isPhone {
-                        // Reserved room for the overlay identity at rest:
-                        // avatar 96 + name 28 + platform 17 and their gaps.
-                        Color.clear.frame(height: 166)
+                        // Reserved room for the identity at rest (avatar
+                        // centre row+50, name row+135, platform row+165).
+                        Color.clear.frame(height: 138)
                     }
                     accountHeader
                 }
-                .background(GeometryReader { geo in
-                    Color.clear
-                        .onChange(of: geo.frame(in: .global).minY) { y in
-                            headerY = y
-                        }
-                        .onAppear {
-                            headerY = geo.frame(in: .global).minY
-                        }
-                })
+                .overlay {
+                    if isPhone { identityOverlay }
+                }
                     .padding(.horizontal, phoneLayout.contentInset)
                     .padding(.top, 12)
                 if !aggregate.providers.isEmpty { AggregateLibrarySections() }
@@ -157,47 +160,55 @@ struct LibraryView: View {
         return t * t * (3 - 2 * t)
     }
 
-    /// One copy of avatar/name/platform, drawn over the scroll content.
-    /// Geometry reimplemented from Regram's profile collapse (the formulas,
-    /// not its code): suction over the first 135pt of scroll, avatar centre
-    /// lerping to the island centre, radius `48 * (1 - suction)^0.85`, the
-    /// neck joining at suction 0.299 with concave tangent sides fitted to
-    /// their smooth-minimum bridge, name locking at row centre - 6.8 and
-    /// platform at row centre + 9.9, both shrinking over the last 36pt.
-    /// Coordinates are local to the safe area: its top is the navigation
-    /// bar's bottom, so the bar's button-row centre is 22pt above it and
-    /// the header's rest top is the content's 12pt top padding below it.
-    /// Nothing is sampled, so pull-down and restored scroll positions
-    /// cannot offset the pose. The island frame is estimated (125x37,
-    /// 11pt from the top); iOS has no public API for it.
+    /// One copy of avatar/name/platform, drawn as an overlay on the
+    /// header block inside the scroll content, so its pose is computed
+    /// from the header's own frame in the same layout pass that moves
+    /// the content: no @State round trip, no lagging second copy.
+    /// Geometry reimplemented from Regram's profile collapse (the
+    /// formulas, not its code), at its own rest geometry: avatar
+    /// diameter 120 centred at row+50, name row+135, platform row+165
+    /// (row = navigation button-row centre, 22pt above the safe area
+    /// top), suction over the first 135pt of scroll, avatar centre
+    /// lerping to the island centre, radius `60 * (1 - suction)^0.85`,
+    /// neck joining at suction 0.299, name locking at row-6.8 and
+    /// platform at row+9.9, shrinking over the last 36pt of travel.
+    /// Offset is the header frame's own displacement from rest, so at
+    /// rest it is exactly 0 and the avatar is fully shown. The pocket
+    /// fades in only once the content top reaches the collapsed head.
+    /// The island frame is estimated (125x37, 11pt from the top); iOS
+    /// has no public API for it.
     private var identityOverlay: some View {
         GeometryReader { geo in
             let entries = LibraryAccountEntry.enabled
-            let originY = geo.frame(in: .global).minY
-            let safeTop = originY + geo.safeAreaInsets.top
-            let restY = geo.safeAreaInsets.top + 12
-            let offset = headerY.map { max(0, safeTop + 12 - $0) } ?? 0
+            let headerTop = geo.frame(in: .global).minY
+            let restTop = safeTop + 12
+            let rawOffset = restTop - headerTop
+            let offset = max(0, rawOffset)
+            // Pull-down: identity follows at 0.6 like the original.
+            let pull = rawOffset < 0 ? -rawOffset * 0.6 : 0
             let suction = min(offset / 135, 1)
+            let row = safeTop - 22
+            // Local coordinates: origin at the header block's top-left.
+            func localY(_ screenY: CGFloat) -> CGFloat { screenY - headerTop }
             let island = CGRect(x: geo.size.width / 2 - 62.5,
-                                y: 11 - originY, width: 125, height: 37)
-            let avatarRest = CGPoint(x: geo.size.width / 2, y: restY + 48)
+                                y: localY(11), width: 125, height: 37)
+            let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull))
             let avatarCenter = CGPoint(
-                x: avatarRest.x + (island.midX - avatarRest.x) * suction,
+                x: avatarRest.x,
                 y: avatarRest.y + (island.midY - avatarRest.y) * suction)
-            let avatarRadius = 48 * pow(1 - suction, 0.85)
-            let rowCenterY = geo.safeAreaInsets.top - 22
-            let nameRestY = restY + 121
-            let nameLockY = rowCenterY - 6.8
-            let nameY = max(nameLockY, nameRestY - offset)
+            let avatarRadius = 60 * pow(1 - suction, 0.85)
+            let nameRestY = row + 135
+            let nameLockY = row - 6.8
+            let nameY = max(nameLockY, nameRestY - offset) + pull
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
             let platformScale = 1 - shrink * (1 - CGFloat(11) / 17)
-            let platformGap = 35 - shrink * (35 - 16.7)
-            // Soft pocket from the first point of scroll, so content never
-            // slides naked behind the name; centred, clear of the gear.
-            let pocket = smoothstep(0, 20, offset)
-            let suctionAlpha = smoothstep(0.5, 8, offset)
+            let platformGap = 30 - shrink * (30 - 16.7)
+            // Content top reaches the collapsed head bottom (row+18)
+            // after ~154pt; fade the pocket in over the last 20pt.
+            let pocket = smoothstep(134, 154, offset)
+            let neckAlpha = smoothstep(0.5, 8, offset)
                 * (1 - smoothstep(0.96, 1, suction))
 
             ZStack {
@@ -206,17 +217,19 @@ struct LibraryView: View {
                             .init(color: Theme.LikedMusic.background(colorScheme), location: 0.72),
                             .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
                     startPoint: .top, endPoint: .bottom)
-                    .frame(width: 280, height: geo.safeAreaInsets.top + 24)
+                    .frame(width: geo.size.width + phoneLayout.contentInset * 2,
+                           height: safeTop + 24)
                     .position(x: geo.size.width / 2,
-                              y: (geo.safeAreaInsets.top + 24) / 2 - originY)
+                              y: localY((safeTop + 24) / 2))
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
                 if suction >= 0.299, avatarRadius > 0.5 {
+                    // Even-odd hole: black stops at the photo's edge.
                     neckPath(island: island, avatarCenter: avatarCenter,
                              radius: avatarRadius, suction: suction)
-                        .fill(Color.black)
-                        .opacity(suctionAlpha)
+                        .fill(Color.black, style: FillStyle(eoFill: true))
+                        .opacity(neckAlpha)
                         .allowsHitTesting(false)
                 }
 
@@ -232,11 +245,10 @@ struct LibraryView: View {
                                 .resizable().scaledToFill().foregroundStyle(.secondary)
                         }
                         Circle().fill(Color.black)
-                            .opacity(0.6 * smoothstep(0.35, 0.95, suction))
+                            .opacity(smoothstep(0.35, 0.95, suction))
                     }
                     .frame(width: avatarRadius * 2, height: avatarRadius * 2)
                     .clipShape(Circle())
-                    .opacity(1 - smoothstep(0.96, 1, suction))
                     .position(avatarCenter)
                     .allowsHitTesting(false)
                 }
@@ -268,7 +280,7 @@ struct LibraryView: View {
                         .frame(height: 20)
                 }
                 .position(x: geo.size.width / 2,
-                          y: nameY + (platformGap - 27 + 54) / 2 - 17)
+                          y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
                 .allowsHitTesting(entries.isEmpty)
             }
         }
@@ -372,7 +384,24 @@ struct LibraryView: View {
             control2: CGPoint(x: left.point.x + islandHandle * left.inward.x,
                               y: left.point.y + islandHandle * left.inward.y))
         path.closeSubpath()
+        // Hole for the photo, filled even-odd by the caller.
+        let hole = max(0, r - 0.5)
+        path.addEllipse(in: CGRect(x: avatarCenter.x - hole,
+                                   y: avatarCenter.y - hole,
+                                   width: hole * 2, height: hole * 2))
         return path
+    }
+}
+
+private struct IdentityScrollClip: ViewModifier {
+    let enabled: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled, #available(iOS 17.0, macOS 14.0, *) {
+            content.scrollClipDisabled()
+        } else {
+            content
+        }
     }
 }
 

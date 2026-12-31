@@ -373,7 +373,7 @@ struct PluginApprovalView: View {
                         } header: {
                             Text("承接旧平台")
                         } footer: {
-                            Text("打开后，插件可以读取 Coda 之前保存的该平台登录凭证，免去重新登录。凭证会交给插件的作者编写的代码处理。")
+                            Text("打开后，插件可以读取 Yowave 之前保存的该平台登录凭证，免去重新登录。凭证会交给插件的作者编写的代码处理。")
                                 .font(Theme.Typography.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -386,7 +386,7 @@ struct PluginApprovalView: View {
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     } footer: {
-                        Text("Coda 只确认插件内容与作者首次安装时一致，不代表插件安全或合法。")
+                        Text("Yowave 只确认插件内容与作者首次安装时一致，不代表插件安全或合法。")
                             .font(Theme.Typography.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -606,7 +606,7 @@ struct PluginDetailView: View {
                             .foregroundStyle(.red)
                     }
                 } footer: {
-                    Text("清除数据会删除插件保存的设置、Cookie 和钥匙串凭证，不影响 Coda 之前保存的平台登录。")
+                    Text("清除数据会删除插件保存的设置、Cookie 和钥匙串凭证，不影响 Yowave 之前保存的平台登录。")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(.secondary)
                 }
