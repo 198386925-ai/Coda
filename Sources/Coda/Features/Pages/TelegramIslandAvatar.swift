@@ -30,6 +30,14 @@ struct TelegramIslandAvatar: View {
     let onTap: () -> Void
 
     private func clamp(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
+    private func smooth(_ v: CGFloat) -> CGFloat { let t = clamp(v); return t * t * (3 - 2 * t) }
+
+    static var screenHeight: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.screen.bounds.height ?? 852
+    }
+    static func canvasHeight(inset: CGFloat) -> CGFloat { max(inset + 220, screenHeight) }
 
     var body: some View {
         // Island: 126 x 37, 11pt from the top (14pt on the 62pt-inset phones).
@@ -37,12 +45,22 @@ struct TelegramIslandAvatar: View {
         let p = clamp(offset / 120)
         let f = clamp(offset / 126)
         let tail = clamp((p - 0.75) / 0.25)
-        let size = Self.diameter * (1 - 0.45 * f) * (1 - 0.5 * tail) * (1 + min(pull, 90) / 450)
-        let y = max(island.midY, inset + 72 - offset + 10 * f + pull * 0.6)
+        // Native Telegram pull-down: the round avatar itself expands
+        // into the full-screen cover photo (no separate cover image).
+        // Full expansion at 160pt of overscroll; release bounces back
+        // with the scroll view. Upward suction below is unchanged.
+        let expand = smooth(pull / 160)
+        let screenH = Self.screenHeight
+        let size = Self.diameter * (1 - 0.45 * f) * (1 - 0.5 * tail)
+        let coverW = size + (width - size) * expand
+        let coverH = size + (screenH - size) * expand
+        let corner = (size / 2) * (1 - expand)
+        let restY = inset + 72
+        let y = max(island.midY, restY - offset + 10 * f + (screenH / 2 - restY) * expand)
         let circle = CGRect(x: width / 2 - size / 2, y: y - size / 2, width: size, height: size)
         let fade = clamp(-0.25 + 1.55 * p)
         let merging = p > 0.03
-        let canvasHeight = inset + 220
+        let canvasHeight = Self.canvasHeight(inset: inset)
 
         ZStack {
             if merging {
@@ -64,14 +82,21 @@ struct TelegramIslandAvatar: View {
                 Image(systemName: "person.crop.circle.fill")
                     .resizable().scaledToFill().foregroundStyle(.secondary)
             }
-            .frame(width: size, height: size)
+            .frame(width: coverW, height: coverH)
             .blur(radius: 10 * clamp(-0.1 + 1.1 * p))
             .overlay(Color.black.opacity(fade))
             .overlay(LinearGradient(colors: [.black.opacity(p), .clear], startPoint: .top, endPoint: .center))
-            .clipShape(Circle())
-            .contentShape(Circle())
+            // Cover bottom fades into the page like Telegram, so the
+            // name riding down over it stays readable.
+            .overlay(LinearGradient(
+                stops: [.init(color: .clear, location: 0.52),
+                        .init(color: Color(.systemBackground).opacity(0.55 * expand), location: 0.78),
+                        .init(color: Color(.systemBackground).opacity(expand), location: 0.96)],
+                startPoint: .top, endPoint: .bottom))
+            .clipShape(RoundedRectangle(cornerRadius: corner))
+            .contentShape(RoundedRectangle(cornerRadius: corner))
             .onTapGesture(perform: onTap)
-            .allowsHitTesting(p < 0.1)
+            .allowsHitTesting(p < 0.1 && pull < 10)
             .position(x: width / 2, y: y)
             .frame(width: width, height: canvasHeight)
             .mask(alignment: .bottom) {
