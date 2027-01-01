@@ -50,7 +50,7 @@ struct LibraryView: View {
         // Always transparent on phone: the overlay name locks into this
         // bar, and a material backdrop would bury it.
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(isPhone && headerCollapse < 0.9 ? .dark : nil, for: .navigationBar)
+        .toolbarColorScheme(isPhone && headerCollapse < 0.97 ? .dark : nil, for: .navigationBar)
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)
@@ -62,7 +62,7 @@ struct LibraryView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        let t = min(max((headerCollapse - 0.85) / 0.12, 0), 1)
+                        let t = min(max((headerCollapse - 0.97) / 0.03, 0), 1)
                         Image(systemName: "gearshape")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(Color(red: 1 - t, green: 1 - t, blue: 1 - t))
@@ -173,178 +173,205 @@ struct LibraryView: View {
         return extras
     }
 
-    // MARK: - Phone identity overlay (Telegram island mask)
+    // MARK: - Phone identity (Telegram profile header, rewritten)
 
-    private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
-        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-
-    /// One copy of avatar/name/platform, drawn as an overlay on the
-    /// header block inside the scroll content. Telegram profile spec:
-    /// circular cover radius 51, 540-frame UserAvatarMask vector mask
-    /// (Line op 544, Avatar op 153, past op stops rendering), disc
-    /// shrinks only to 0.55x with blur max 10 + black fade + vignette,
-    /// frame = clamp(scrollY/120)*540, name travels 131 and shrinks
-    /// to 0.6x locking in the bar, subtitle 0.8x fading out. No
-    /// pull-down expansion state. Island frame is estimated; iOS has
-    /// no public API for it.
     private var identityOverlay: some View {
         GeometryReader { geo in
-            let entries = LibraryAccountEntry.enabled
-            let headerTop = geo.frame(in: .global).minY
-            let safeTop = safeTop ?? (headerTop - 12)
-            let restTop = safeTop + 12
-            let measuredOffset = restTop - headerTop
-            let landscape = geo.size.width > 700
-            // Telegram profile spec (540-frame UserAvatarMask): no
-            // pull-down expansion state; scrollY clamps at 0.
-            let scrollY = landscape ? 0 : min(max(measuredOffset, 0), 158)
-            let collapse = scrollY / 158
-            let frame = min(scrollY / 120, 1) * 540
-            let cover = frame / 540
-            let row = safeTop - 22
-            let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
-            // AVATAR_RADIUS 51, MASK_SCALE 51/150, ISLAND_MASK_TOP 47.5,
-            // MASK_AVATAR_CENTER_Y 234: rest centre 47.5 + 234*0.34.
-            let restY: CGFloat = 47.5 + 234 * 0.34
-            let discY = restY - scrollY + 17 * collapse
-            let discScale = 1 - (1 - 0.55) * collapse
-            let photoBlur = 10 * min(max(-0.1 + 1.1 * cover, 0), 1)
-            let fade = min(max(-0.25 + 1.55 * cover, 0), 1)
-            // NAME_TRAVEL 131, name shrinks to 0.6x and locks in the bar;
-            // subtitle/platform shrinks to 0.8x and fades out.
-            let nameRestY = row + 108
-            let nameY = nameRestY - 131 * collapse
-            let nameScale = 1 - 0.4 * collapse
-            let platformScale = 1 - 0.2 * collapse
-            let nameWidth = max(160, geo.size.width - 32 - collapse * 108)
-            let centerX = geo.size.width / 2
-            let maskTransform: (CGPoint) -> CGPoint = { point in
-                CGPoint(x: centerX + (point.x - 170) * 0.34,
-                        y: localY(47.5 + 13.6 + (point.y - 20) * 0.34))
-            }
+            TelegramProfileHeader(
+                entries: LibraryAccountEntry.enabled,
+                headerTop: geo.frame(in: .global).minY,
+                safeTop: safeTop ?? (geo.frame(in: .global).minY - 12),
+                width: geo.size.width,
+                height: geo.size.height,
+                contentInset: phoneLayout.contentInset,
+                background: Theme.LikedMusic.background(colorScheme),
+                onAvatarTap: { showSettings = true },
+                onLoginTap: { showLogin = true },
+                onProgress: { headerCollapse = $0 })
+        }
+    }
 
-            // Telegram blue cover colour (from the avatar): radial
-            // gradient compressing with the visible header height,
-            // fading out at progress >= 0.97 as name/status turn black.
-            let blueHeight = max(row + 188 - scrollY, row + 34)
-            let blueOpacity = 1 - smoothstep(0.97, 1, collapse)
-            let inkT = smoothstep(0.85, 0.97, collapse)
-            let ink = Color(red: 1 - inkT, green: 1 - inkT, blue: 1 - inkT)
+}
+
+/// Telegram iOS profile header, rewritten from the single-file HTML spec
+/// (telegram-island-avatar.html). One scrollY drives everything:
+/// p = clamp(scrollY/120), frame = round(p*540),
+/// collapse = clamp(scrollY/131), progress = clamp(scrollY/158).
+/// Circular cover radius 51 shrinks only to 0.55x and is swallowed by
+/// the 540-frame UserAvatarMask clip + blur (max 10) + black fade +
+/// vignette. Blue is only the cover-colour gradient (opacity 0.85,
+/// scaleY-compressed, fading at progress >= 0.97, ink white -> black).
+/// No pull-down expansion state. Island position is estimated; iOS
+/// has no public API for it.
+private struct TelegramProfileHeader: View {
+    let entries: [LibraryAccountEntry]
+    let headerTop: CGFloat
+    let safeTop: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    let contentInset: CGFloat
+    let background: Color
+    let onAvatarTap: () -> Void
+    let onLoginTap: () -> Void
+    let onProgress: (CGFloat) -> Void
+
+    private func clamp01(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
+
+    var body: some View {
+        // Rest header top is safeTop + 12 by construction; never sampled.
+        let measured = (safeTop + 12) - headerTop
+        let scrollY = width > 700 ? 0 : min(max(measured, 0), 158)
+        let frame = (clamp01(scrollY / 120) * 540).rounded()
+        let collapse = clamp01(scrollY / 131)
+        let progress = clamp01(scrollY / 158)
+        let restY: CGFloat = 47.5 + 234 * 0.34          // 127.06
+        let discY = restY - scrollY + 17 * collapse
+        let discScale = 1 + (0.55 - 1) * collapse
+        let photoBlur = 10 * clamp01(-0.1 + 1.1 * frame / 540)
+        let fade = clamp01(-0.25 + 1.55 * frame / 540)
+        let cover = frame / 540
+        let expandedHeight: CGFloat = 44 + 210          // 254
+        let visibleHeight = expandedHeight - min(scrollY, 158)
+        let gradientScaleY = visibleHeight / expandedHeight
+        let nameOffset = -min(scrollY, 131) + 7 * collapse
+        let nameScale = 1 - 0.4 * collapse
+        let subtitleScale = 1 - 0.2 * collapse
+        let gradFade = clamp01((progress - 0.97) / 0.03)
+        let inkValue = 1 - gradFade
+        let ink = Color(red: inkValue, green: inkValue, blue: inkValue)
+        let centerX = width / 2
+        let fullWidth = width + contentInset * 2
+        let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
+        // Mask comp -> screen: x = centre + (cx - 170) * 0.34,
+        // y = 47.5 + (cy - 20) * 0.34. No extra offset.
+        let maskTransform: (CGPoint) -> CGPoint = { point in
+            CGPoint(x: centerX + (point.x - 170) * 0.34,
+                    y: localY(47.5 + (point.y - 20) * 0.34))
+        }
+        let linePath = TelegramIslandMask.path(TelegramIslandMask.line,
+                                               frame: Double(frame),
+                                               transform: maskTransform)
+        let avatarPath = TelegramIslandMask.path(TelegramIslandMask.avatar,
+                                                 frame: Double(frame),
+                                                 transform: maskTransform)
+
+        ZStack {
+            // Layer 1/2: solid header block (content clipped behind it)
+            // + fixed blue gradient, scaleY-compressed from the top.
+            Rectangle()
+                .fill(background)
+                .frame(width: fullWidth, height: visibleHeight)
+                .position(x: centerX, y: localY(visibleHeight / 2))
+                .allowsHitTesting(false)
+            Rectangle()
+                .fill(RadialGradient(
+                    colors: [Color(red: 0x3a / 255, green: 0x96 / 255, blue: 0xe6 / 255),
+                             Color(red: 0x1e / 255, green: 0x64 / 255, blue: 0xc8 / 255),
+                             Color(red: 0x0e / 255, green: 0x36 / 255, blue: 0x80 / 255)],
+                    center: UnitPoint(x: 0.5, y: 0.45),
+                    startRadius: 0, endRadius: max(fullWidth, expandedHeight) * 0.75))
+                .frame(width: fullWidth, height: expandedHeight)
+                .scaleEffect(x: 1, y: gradientScaleY, anchor: .top)
+                .position(x: centerX, y: localY(expandedHeight / 2))
+                .opacity(0.85 * (1 - gradFade))
+                .allowsHitTesting(false)
+
+            // Layer 3: mask composite. Black cover -> photo (clip r51,
+            // blur) -> black fade -> vignette, all clipped into the
+            // Avatar + Line mask paths. Past op a layer stops rendering.
             ZStack {
-                // Solid top block (page background) under the blue:
-                // scrolled content is clipped behind the header/nav
-                // area instead of sliding behind avatar and name.
-                Rectangle()
-                    .fill(Theme.LikedMusic.background(colorScheme))
-                    .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: blueHeight)
-                    .position(x: centerX, y: localY(blueHeight / 2))
-                    .allowsHitTesting(false)
-                Rectangle()
-                    .fill(RadialGradient(
-                        colors: [Color(red: 0x3a / 255, green: 0x96 / 255, blue: 0xe6 / 255),
-                                 Color(red: 0x1e / 255, green: 0x64 / 255, blue: 0xc8 / 255),
-                                 Color(red: 0x0e / 255, green: 0x36 / 255, blue: 0x80 / 255)],
-                        center: UnitPoint(x: 0.5, y: 0.45),
-                        startRadius: 0, endRadius: max(geo.size.width, blueHeight) * 0.75))
-                    .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: blueHeight)
-                    .position(x: centerX, y: localY(blueHeight / 2))
-                    .opacity(blueOpacity)
-                    .allowsHitTesting(false)
-
-                // 540-frame vector mask, not metaball blur: Line
-                // (op 544) droplet under the island, Avatar (op 153)
-                // circle deforming into a droplet. Past op a layer
-                // stops rendering, so nothing hangs at the end.
-                if let path = TelegramIslandMask.path(TelegramIslandMask.line,
-                                                      frame: Double(frame),
-                                                      transform: maskTransform) {
-                    path.fill(Color.black).allowsHitTesting(false)
-                }
-                if let path = TelegramIslandMask.path(TelegramIslandMask.avatar,
-                                                      frame: Double(frame),
-                                                      transform: maskTransform) {
-                    path.fill(Color.black).allowsHitTesting(false)
-                }
-
-                // Circular cover: radius 51, only shrinks to 0.55x,
-                // swallowed by mask clipping + blur (max 10) + black
-                // fade + vignette, never to zero.
+                Color.black.opacity(cover)
                 ZStack {
                     Group {
                         if let entry = entries.first {
                             CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
                                 Image(systemName: "person.crop.circle.fill")
-                                    .resizable().scaledToFill().foregroundStyle(.secondary)
+                                    .resizable().scaledToFill()
+                                    .foregroundStyle(Color.white.opacity(0.85))
                             }
                         } else {
                             Image(systemName: "person.crop.circle.fill")
-                                .resizable().scaledToFill().foregroundStyle(Color.white.opacity(0.85))
+                                .resizable().scaledToFill()
+                                .foregroundStyle(Color.white.opacity(0.85))
                         }
                     }
-                    .scaleEffect(1.25)
+                    .frame(width: 122, height: 122)
                     .blur(radius: photoBlur)
                     Color.black.opacity(fade)
+                        .frame(width: 122, height: 122)
                     RadialGradient(colors: [.clear, .black.opacity(0.8 * cover)],
-                                   center: .center, startRadius: 23, endRadius: 51)
+                                   center: .center, startRadius: 44, endRadius: 51)
+                        .frame(width: 102, height: 102)
                 }
                 .frame(width: 102, height: 102)
                 .clipShape(Circle())
                 .scaleEffect(discScale)
                 .position(x: centerX, y: localY(discY))
-                .onTapGesture { if scrollY < 10 { showSettings = true } }
+            }
+            .frame(width: width, height: height)
+            .position(x: centerX, y: height / 2)
+            .mask {
+                ZStack {
+                    if let linePath { linePath.fill(Color.white) }
+                    if let avatarPath { avatarPath.fill(Color.white) }
+                }
+            }
+            .allowsHitTesting(false)
+
+            // Avatar tap target at rest (disc itself is masked).
+            Color.clear
+                .frame(width: 102, height: 102)
+                .contentShape(Circle())
+                .position(x: centerX, y: localY(discY))
+                .onTapGesture { if scrollY < 10 { onAvatarTap() } }
                 .allowsHitTesting(scrollY < 10)
 
-                // Name above the avatar mask.
-                VStack(spacing: 3) {
-                    if let entry = entries.first {
-                        Text(entry.nickname)
+            // Layer 4: name + subtitle, above the mask.
+            Group {
+                if let entry = entries.first {
+                    Text(entry.nickname)
+                        .font(.system(size: 27, weight: .bold))
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                } else {
+                    Button(action: onLoginTap) {
+                        Text("登录 Yowave")
                             .font(.system(size: 27, weight: .bold))
                             .foregroundStyle(ink)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
-                            .frame(width: nameWidth, height: 34)
-                            .scaleEffect(nameScale)
-                    } else {
-                        Button { showLogin = true } label: {
-                            Text("登录 Yowave")
-                                .font(.system(size: 27, weight: .bold))
-                                .foregroundStyle(ink)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.5)
-                                .frame(width: nameWidth, height: 34)
-                                .scaleEffect(nameScale)
-                        }
-                        .buttonStyle(.plain)
                     }
-                    Group {
-                        if entries.isEmpty {
-                            Text("Yowave")
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.85))
-                        } else {
-                            HStack(spacing: 8) {
-                                ForEach(entries) { entry in
-                                    PlatformMark(provider: entry.provider, size: 16)
-                                }
-                            }
-                            .foregroundStyle(Color.white.opacity(0.85))
-                        }
-                    }
-                    .frame(width: nameWidth, height: 20)
-                    .scaleEffect(platformScale)
-                    .opacity(1 - collapse)
+                    .buttonStyle(.plain)
                 }
-                .position(x: centerX, y: localY(nameY + 28))
-                .allowsHitTesting(entries.isEmpty && collapse < 0.5)
             }
-            .onChange(of: collapse) { headerCollapse = $0 }
-        }
-    }
+            .frame(width: max(160, width - 32), height: 28)
+            .scaleEffect(nameScale)
+            .position(x: centerX, y: localY(190 + nameOffset))
+            .allowsHitTesting(entries.isEmpty && collapse < 0.5)
 
+            Group {
+                if entries.isEmpty {
+                    Text("Yowave")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(ink)
+                } else {
+                    HStack(spacing: 8) {
+                        ForEach(entries) { entry in
+                            PlatformMark(provider: entry.provider, size: 16)
+                        }
+                    }
+                    .foregroundStyle(ink)
+                }
+            }
+            .frame(width: max(160, width - 32), height: 18)
+            .scaleEffect(subtitleScale)
+            .opacity(0.85 * (1 - collapse))
+            .position(x: centerX, y: localY(218 + nameOffset + collapse))
+            .allowsHitTesting(false)
+        }
+        .onChange(of: progress) { onProgress($0) }
+    }
 }
 
 private struct IdentityScrollClip: ViewModifier {
