@@ -983,6 +983,8 @@ struct PlayerTransportControls: View {
     var height: CGFloat = 64
     /// The split player lets glyphs grow with its cover.
     var maxGlyphScale: CGFloat = 1
+    /// Fig-2 bottom layout: only prev / play / next, large and spread.
+    var bigThree = false
 
     private var glyphScale: CGFloat { min(maxGlyphScale, width / 280) }
 
@@ -1011,6 +1013,18 @@ struct PlayerTransportControls: View {
     }
 
     var body: some View {
+        if bigThree {
+            HStack(spacing: 0) {
+                PlayerTransportButton(icon: "backward.fill", label: "上一首", size: 34 * glyphScale,
+                                      width: width / 3, height: height, disabled: player.isFMMode, action: player.previous)
+                PlayerPlayPauseButton(isPlaying: player.isPlaying, isLoading: player.showsPlaybackLoading,
+                                      size: 52 * glyphScale, width: width / 3, height: height,
+                                      action: player.togglePlayPause)
+                    .accessibilityIdentifier("iPadPlayPauseButton")
+                PlayerTransportButton(icon: "forward.fill", label: "下一首", size: 34 * glyphScale,
+                                      width: width / 3, height: height, action: player.next)
+            }
+        } else {
         HStack(spacing: 0) {
             PlayerTransportButton(
                 icon: player.isFMMode ? "trash" : orderIcon,
@@ -1032,6 +1046,7 @@ struct PlayerTransportControls: View {
                                   label: "循环模式", size: 17 * glyphScale, width: width / 5, height: height,
                                   active: player.repeatMode != .off, disabled: player.isFMMode,
                                   action: player.cycleRepeatMode)
+        }
         }
     }
 }
