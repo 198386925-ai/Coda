@@ -398,16 +398,16 @@ struct SearchView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
         .onChange(of: session.scope) { _ in session.scopeChanged() }
-        .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(searchText)") {
+        .task(id: "\(selectedSuggestionProvider.rawValue):keywords:\(searchText)") {
             searchKeywords = []
             let provider = selectedSuggestionProvider
             let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard provider.supports(.searchSuggestions) else { return }
             do {
                 try await Task.sleep(for: .milliseconds(250))
-                let items = try await SearchKeywords.load(provider: provider, keyword: keyword)
+                let items = try await SearchKeywords.load(provider: provider, keyword: keyword, limit: keyword.isEmpty ? 20 : 8)
                 guard !Task.isCancelled, keyword == searchText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-                searchKeywords = Array(NSOrderedSet(array: items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != keyword }).array as? [String] ?? []).prefix(8).map { $0 }
+                searchKeywords = Array(NSOrderedSet(array: items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != keyword }).array as? [String] ?? []).prefix(keyword.isEmpty ? 20 : 8).map { $0 }
             } catch { }
         }
     }
