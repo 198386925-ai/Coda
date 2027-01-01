@@ -393,7 +393,9 @@ struct SearchView: View {
         // keyboard shrink this page pushed the lifted title up into the
         // status bar. The keyboard overlays the page instead.
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        .appTabRootNavigationTitle(String(localized: "搜索"))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
         .onChange(of: session.scope) { _ in session.scopeChanged() }
         .task(id: "\(MusicProviderContext.shared.current.rawValue):keywords:\(searchText)") {
@@ -487,7 +489,15 @@ struct SearchView: View {
         ScenePreservingScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 #if os(iOS)
-                AppTabRootTitleHeader(pageGapBelow: Theme.Spacing.section)
+                // kumone: plain title below safe area, never lifted into
+                // the bar, so the keyboard collapsing the bar cannot push
+                // it into the status bar.
+                Text("搜索")
+                    .font(Theme.Typography.pageTitle)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, phoneLayout.contentInset)
+                    .padding(.top, 4)
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     inlineSearchField
                         .padding(.horizontal, phoneLayout.contentInset)
@@ -525,7 +535,6 @@ struct SearchView: View {
                 }
                 PlayerClearanceSpacer()
             }
-            .appTabRootTitleLift()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.immediately)
