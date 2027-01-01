@@ -32,7 +32,7 @@ struct TelegramProfilePage<Footer: View>: View {
                         .offset(y: scroll)
                         .zIndex(1)
                     VStack(spacing: 24) {
-                        ForEach(rows.indices, id: \.self) { card(rows[$0]) }
+                        shortcutRow
                         footer()
                         PlayerClearanceSpacer()
                     }
@@ -137,9 +137,9 @@ struct TelegramProfilePage<Footer: View>: View {
                     Image(systemName: "gearshape")
                         .font(.system(size: 19, weight: .medium))
                         .frame(width: 44, height: 44)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .compatGlass(interactive: true, in: Circle())
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.accent)
                 .accessibilityLabel("设置")
             }
             .padding(.horizontal, 16)
@@ -148,35 +148,34 @@ struct TelegramProfilePage<Footer: View>: View {
         .frame(width: width, height: height, alignment: .top)
     }
 
-    private func card(_ items: [TelegramRow]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(items) { item in
+    /// One row of round shortcut buttons with labels, like the page had
+    /// before the grouped rows: equal columns across the 16pt margins.
+    private var shortcutRow: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(rows.flatMap { $0 }) { item in
                 Button(action: item.action) {
-                    HStack(spacing: 14) {
+                    VStack(spacing: 6) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
-                            .background(item.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        Text(item.title).foregroundStyle(.primary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .font(.system(size: 21, weight: .regular))
+                            .foregroundStyle(.primary)
+                            .frame(width: 52, height: 52)
+                            .compatGlass(interactive: true, in: Circle())
+                        Text(item.title)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 52)
+                    .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(item.disabled)
                 .opacity(item.disabled ? 0.4 : 1)
-                if item.id != items.last?.id { Divider().padding(.leading, 60) }
             }
         }
-        .background(Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
+
 }
 
 struct TelegramRow: Identifiable {
