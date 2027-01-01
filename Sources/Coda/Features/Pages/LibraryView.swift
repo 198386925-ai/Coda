@@ -187,7 +187,7 @@ struct LibraryView: View {
                 showSettings = true
             }
             // Top-aligned to the header, horizontally centred.
-            .position(x: geo.size.width / 2, y: (inset + 220) / 2)
+            .position(x: geo.size.width / 2, y: TelegramIslandAvatar.canvasHeight(inset: inset) / 2)
         } else {
             fallback()
         }
@@ -230,7 +230,7 @@ struct LibraryView: View {
             // Pull-down: the whole identity group follows at 0.6,
             // lagging the content like the original, so the avatar
             // never presses into the name.
-            let pull = min(rawOffset < 0 ? -rawOffset : 0, 120)
+            let pull = min(rawOffset < 0 ? -rawOffset : 0, 220)
             let suction = min(offset / 135, 1)
             let row = safeTop - 22
             let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
@@ -243,7 +243,11 @@ struct LibraryView: View {
             let avatarAlpha = 1 - smoothstep(0, 50, offset)
             let nameRestY = row + 135
             let nameLockY = row - 8.35
-            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
+            // Pull-down cover expansion (160pt to full, matching
+            // TelegramIslandAvatar): name/platform ride down over
+            // the cover's faded bottom, like Telegram.
+            let expand = smoothstep(0, 160, pull)
+            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6 + expand * 390
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
