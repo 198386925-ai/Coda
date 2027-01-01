@@ -16,6 +16,7 @@ struct LibraryView: View {
     /// Global Y of the safe area top (navigation bar bottom), measured
     /// once from the page frame; it does not move while scrolling.
     @State private var safeTop: CGFloat? = nil
+    @State private var headerCollapse: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -49,6 +50,7 @@ struct LibraryView: View {
         // Always transparent on phone: the overlay name locks into this
         // bar, and a material backdrop would bury it.
         .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarColorScheme(isPhone && headerCollapse < 0.9 ? .dark : nil, for: .navigationBar)
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)
@@ -60,7 +62,12 @@ struct LibraryView: View {
                     Button {
                         showSettings = true
                     } label: {
+                        let t = min(max((headerCollapse - 0.85) / 0.12, 0), 1)
                         Image(systemName: "gearshape")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color(red: 1 - t, green: 1 - t, blue: 1 - t))
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(Color.white.opacity(0.28 - 0.18 * t)))
                     }
                     .accessibilityLabel("设置")
                 }
@@ -207,29 +214,45 @@ struct LibraryView: View {
             let fade = min(max(-0.25 + 1.55 * cover, 0), 1)
             // NAME_TRAVEL 131, name shrinks to 0.6x and locks in the bar;
             // subtitle/platform shrinks to 0.8x and fades out.
-            let nameRestY = row + 123
+            let nameRestY = row + 108
             let nameY = nameRestY - 131 * collapse
             let nameScale = 1 - 0.4 * collapse
             let platformScale = 1 - 0.2 * collapse
-            let pocket = smoothstep(106, 138, scrollY)
             let nameWidth = max(160, geo.size.width - 32 - collapse * 108)
             let centerX = geo.size.width / 2
             let maskTransform: (CGPoint) -> CGPoint = { point in
                 CGPoint(x: centerX + (point.x - 170) * 0.34,
-                        y: localY(47.5 + (point.y - 20) * 0.34))
+                        y: localY(47.5 + 13.6 + (point.y - 20) * 0.34))
             }
 
+            // Telegram blue cover colour (from the avatar): radial
+            // gradient compressing with the visible header height,
+            // fading out at progress >= 0.97 as name/status turn black.
+            let blueHeight = max(row + 188 - scrollY, row + 34)
+            let blueOpacity = 1 - smoothstep(0.97, 1, collapse)
+            let inkT = smoothstep(0.85, 0.97, collapse)
+            let ink = Color(red: 1 - inkT, green: 1 - inkT, blue: 1 - inkT)
             ZStack {
+                // Solid top block (page background) under the blue:
+                // scrolled content is clipped behind the header/nav
+                // area instead of sliding behind avatar and name.
                 Rectangle()
-                    .fill(LinearGradient(
-                        stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
-                                .init(color: Theme.LikedMusic.background(colorScheme), location: 0.88),
-                                .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
-                        startPoint: .top, endPoint: .bottom))
+                    .fill(Theme.LikedMusic.background(colorScheme))
                     .frame(width: geo.size.width + phoneLayout.contentInset * 2,
-                           height: row + 34)
-                    .position(x: centerX, y: localY((row + 34) / 2))
-                    .opacity(pocket)
+                           height: blueHeight)
+                    .position(x: centerX, y: localY(blueHeight / 2))
+                    .allowsHitTesting(false)
+                Rectangle()
+                    .fill(RadialGradient(
+                        colors: [Color(red: 0x3a / 255, green: 0x96 / 255, blue: 0xe6 / 255),
+                                 Color(red: 0x1e / 255, green: 0x64 / 255, blue: 0xc8 / 255),
+                                 Color(red: 0x0e / 255, green: 0x36 / 255, blue: 0x80 / 255)],
+                        center: UnitPoint(x: 0.5, y: 0.45),
+                        startRadius: 0, endRadius: max(geo.size.width, blueHeight) * 0.75))
+                    .frame(width: geo.size.width + phoneLayout.contentInset * 2,
+                           height: blueHeight)
+                    .position(x: centerX, y: localY(blueHeight / 2))
+                    .opacity(blueOpacity)
                     .allowsHitTesting(false)
 
                 // 540-frame vector mask, not metaball blur: Line
@@ -259,7 +282,7 @@ struct LibraryView: View {
                             }
                         } else {
                             Image(systemName: "person.crop.circle.fill")
-                                .resizable().scaledToFill().foregroundStyle(.secondary)
+                                .resizable().scaledToFill().foregroundStyle(Color.white.opacity(0.85))
                         }
                     }
                     .scaleEffect(1.25)
@@ -279,7 +302,8 @@ struct LibraryView: View {
                 VStack(spacing: 3) {
                     if let entry = entries.first {
                         Text(entry.nickname)
-                            .font(.system(size: 28, weight: .bold))
+                            .font(.system(size: 27, weight: .bold))
+                            .foregroundStyle(ink)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                             .frame(width: nameWidth, height: 34)
@@ -287,8 +311,8 @@ struct LibraryView: View {
                     } else {
                         Button { showLogin = true } label: {
                             Text("登录 Yowave")
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(Theme.accent)
+                                .font(.system(size: 27, weight: .bold))
+                                .foregroundStyle(ink)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.5)
                                 .frame(width: nameWidth, height: 34)
@@ -300,14 +324,14 @@ struct LibraryView: View {
                         if entries.isEmpty {
                             Text("Yowave")
                                 .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.white.opacity(0.85))
                         } else {
                             HStack(spacing: 8) {
                                 ForEach(entries) { entry in
                                     PlatformMark(provider: entry.provider, size: 16)
                                 }
                             }
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.white.opacity(0.85))
                         }
                     }
                     .frame(width: nameWidth, height: 20)
@@ -317,6 +341,7 @@ struct LibraryView: View {
                 .position(x: centerX, y: localY(nameY + 28))
                 .allowsHitTesting(entries.isEmpty && collapse < 0.5)
             }
+            .onChange(of: collapse) { headerCollapse = $0 }
         }
     }
 
