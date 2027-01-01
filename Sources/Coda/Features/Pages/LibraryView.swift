@@ -211,13 +211,19 @@ struct LibraryView: View {
             let suction = min(offset / 135, 1)
             let row = safeTop - 22
             let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
-            // No island suction: the avatar rides up with the content
-            // and fades out before it reaches the island. No black
-            // neck, no half-sucked avatar hanging under the cutout.
+            // Telegram profile: rest avatar separate below island; scrolling
+            // up it shrinks, stretches into a droplet, a black liquid bridge
+            // joins it to the island and it flows in. Scrolling down it
+            // drips back out. Island estimated 125x37 at top 11.
+            let islandCenterY = localY(max(29.5, row - 52))
             let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull * 0.6))
-            let avatarCenter = CGPoint(x: avatarRest.x, y: avatarRest.y - offset)
-            let avatarRadius = 60 * (1 + min(pull, 90) / 450)
-            let avatarAlpha = 1 - smoothstep(0, 50, offset)
+            let ease = suction * suction * (3 - 2 * suction)
+            let avatarCenter = CGPoint(x: avatarRest.x,
+                y: avatarRest.y + (islandCenterY - avatarRest.y) * ease)
+            let avatarRadius = 60 * pow(1 - suction, 0.85) * (1 + min(pull, 90) / 450)
+            let avatarAlpha = 1 - smoothstep(0.92, 1, suction)
+            let stretch = sin(.pi * min(suction, 1))
+            let bridge = smoothstep(0.22, 0.45, suction) * (1 - smoothstep(0.88, 1, suction))
             let nameRestY = row + 135
             let nameLockY = row - 8.35
             let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
@@ -254,6 +260,27 @@ struct LibraryView: View {
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
+                if bridge > 0.01 {
+                    // Black liquid bridge (metaball neck) island -> droplet.
+                    Path { path in
+                        let topY = islandCenterY + 10
+                        let botY = avatarCenter.y
+                        let topW = 34 * bridge + 6
+                        let botW = max(avatarRadius * 0.72, 4)
+                        let cx = geo.size.width / 2
+                        let midY = (topY + botY) / 2
+                        path.move(to: CGPoint(x: cx - topW, y: topY))
+                        path.addQuadCurve(to: CGPoint(x: cx - botW, y: botY),
+                                          control: CGPoint(x: cx - topW * 0.35, y: midY))
+                        path.addLine(to: CGPoint(x: cx + botW, y: botY))
+                        path.addQuadCurve(to: CGPoint(x: cx + topW, y: topY),
+                                          control: CGPoint(x: cx + topW * 0.35, y: midY))
+                        path.closeSubpath()
+                    }
+                    .fill(Color.black)
+                    .opacity(bridge)
+                    .allowsHitTesting(false)
+                }
                 if avatarRadius > 0.5 {
                     ZStack {
                         if let entry = entries.first {
@@ -268,6 +295,8 @@ struct LibraryView: View {
                     }
                     .frame(width: avatarRadius * 2, height: avatarRadius * 2)
                     .clipShape(Circle())
+                    .overlay(Circle().fill(Color.black.opacity(suction * 0.88)))
+                    .scaleEffect(x: 1 - 0.28 * stretch, y: 1 + 0.55 * stretch)
                     .position(avatarCenter)
                     .opacity(avatarAlpha)
                     .onTapGesture { if suction < 0.1 { showSettings = true } }
