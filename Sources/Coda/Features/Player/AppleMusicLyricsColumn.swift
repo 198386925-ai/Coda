@@ -118,7 +118,7 @@ struct AppleMusicLyricsColumn: View {
             let fontSize = primaryFontSize(width: viewport.size.width)
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 22 * fontSize / 26) {
+                    LazyVStack(alignment: .leading, spacing: 9 * fontSize / 26) {
                         Color.clear.frame(height: viewport.size.height * anchor.y + overscan)
                         ForEach(Array(lyrics.lines.enumerated()), id: \.element.id) { index, line in
                             AppleMusicLyricRow(
