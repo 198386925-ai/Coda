@@ -22,6 +22,8 @@ struct LibraryView: View {
     @State private var coverLatch: CGFloat = 0
     @State private var pullState: CGFloat = 0
     @State private var offsetState: CGFloat = 0
+    /// Measured height of the page content without the scroll filler.
+    @State private var baseContentHeight: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -110,6 +112,7 @@ struct LibraryView: View {
                                  usesArtworkBackdrop: !isPhone) {
             // Its own stack, so the title can lift it on phone/compact; same spacing as the page's.
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+              VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                 // The section spacing, then the account header's top padding.
                 VStack(spacing: 16) {
                     if isPhone {
@@ -133,8 +136,32 @@ struct LibraryView: View {
                     .zIndex(10)
                 if !aggregate.providers.isEmpty { AggregateLibrarySections() }
                 PlayerClearanceSpacer()
+              }
+              .background(GeometryReader { geo in
+                  Color.clear
+                      .onAppear { baseContentHeight = geo.size.height }
+                      .onChange(of: geo.size.height) { h in
+                          if abs(h - baseContentHeight) > 1 { baseContentHeight = h }
+                      }
+              })
+              // However few playlists there are, the page must always
+              // scroll far enough to hide the avatar into the island
+              // and lock the name: pad short content up to a screen
+              // plus 180pt. Tall content gets no filler.
+              if isPhone, scrollFiller > 0 {
+                  Color.clear.frame(height: scrollFiller)
+              }
             }
         }
+    }
+
+    private var scrollFiller: CGFloat {
+        #if os(iOS)
+        guard baseContentHeight > 0 else { return 0 }
+        return max(0, TelegramIslandAvatar.screenHeight + 180 - baseContentHeight)
+        #else
+        return 0
+        #endif
     }
 
     private var coverSpacerFactor: CGFloat {
