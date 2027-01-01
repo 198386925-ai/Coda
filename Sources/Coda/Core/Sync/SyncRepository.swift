@@ -53,7 +53,7 @@ actor SyncRepository {
             try coordinate(root, writing: true) { url in
                 try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             }
-            return try connectAuthorizedDirectory(root, connectionID: connectionID)
+            return try connectAuthorizedDirectory(root, bookmarkURL: selectedURL, connectionID: connectionID)
         } catch {
             disconnect()
             throw error
@@ -80,8 +80,16 @@ actor SyncRepository {
         // through an old bookmark or publish into a location the user removed.
         if url.startAccessingSecurityScopedResource() { scopedURL = url }
         do {
-            try checkDirectory(url)
-            return try connectAuthorizedDirectory(url, connectionID: connectionID)
+            // Bookmarks name the folder the user granted; the repository
+            // is that folder itself or its sync subfolder. Older builds
+            // bookmarked the subfolder directly, which also lands here.
+            let containsRepository = FileManager.default.fileExists(
+                atPath: url.appendingPathComponent("repository.json").path
+            )
+            let root = containsRepository || url.lastPathComponent == CodaIdentity.syncDirectoryName
+                ? url : url.appendingPathComponent(CodaIdentity.syncDirectoryName, isDirectory: true)
+            try checkDirectory(root)
+            return try connectAuthorizedDirectory(root, bookmarkURL: url, connectionID: connectionID)
         } catch {
             disconnect()
             throw error
@@ -89,14 +97,18 @@ actor SyncRepository {
     }
 
     /// The caller owns directory authorization until failure or disconnect.
-    private func connectAuthorizedDirectory(_ root: URL, connectionID: UUID) throws -> Data {
+    private func connectAuthorizedDirectory(_ root: URL, bookmarkURL: URL, connectionID: UUID) throws -> Data {
+        // Bookmark the granted folder, not the sync subfolder inside it:
+        // only the granted folder's bookmark restores security-scoped
+        // access after relaunch, so bookmarking the subfolder left sync
+        // unavailable on every cold start.
         try validateRepository(at: root)
         let bookmark: Data
         do {
             #if os(macOS)
-            bookmark = try root.bookmarkData(options: .withSecurityScope)
+            bookmark = try bookmarkURL.bookmarkData(options: .withSecurityScope)
             #else
-            bookmark = try root.bookmarkData(options: .minimalBookmark)
+            bookmark = try bookmarkURL.bookmarkData(options: .minimalBookmark)
             #endif
         } catch {
             let failure = error as NSError
