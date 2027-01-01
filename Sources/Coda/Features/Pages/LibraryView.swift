@@ -109,9 +109,9 @@ struct LibraryView: View {
     private var telegramPage: some View {
         let colors: [String: Color] = ["star": .orange, "chart.bar": .pink, "chart.pie": .purple]
         let main = [
-            TelegramRow(title: String(localized: "云盘"), icon: "icloud.fill", color: .blue,
+            TelegramRow(title: String(localized: "云盘"), icon: "icloud", color: .blue,
                         disabled: !aggregate.hasCloud) { openPhoneShortcut(.cloud) },
-            TelegramRow(title: String(localized: "最近播放"), icon: "clock.fill", color: .red) {
+            TelegramRow(title: String(localized: "最近播放"), icon: "clock", color: .red) {
                 openPhoneShortcut(.recents, requiresLogin: false)
             },
             TelegramRow(title: String(localized: "已下载"), icon: "arrow.down", color: .green) {
@@ -121,14 +121,11 @@ struct LibraryView: View {
         let extras = profileExtras.map {
             TelegramRow(title: $0.title, icon: $0.icon, color: colors[$0.icon] ?? .gray, action: $0.action)
         }
-        let settings = [TelegramRow(title: String(localized: "设置"), icon: "gearshape.fill", color: .gray) {
-            showSettings = true
-        }]
         return TelegramProfilePage(entries: LibraryAccountEntry.enabled,
-                                   rows: [main, extras, settings],
+                                   rows: [main, extras],
                                    onSettings: { showSettings = true },
                                    onLogin: { showLogin = true }) {
-            if !aggregate.providers.isEmpty { AggregateLibrarySections() }
+            if !aggregate.providers.isEmpty { AggregateLibrarySections(insetsHeaders: false) }
         }
     }
     #endif
