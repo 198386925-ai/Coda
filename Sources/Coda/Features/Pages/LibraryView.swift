@@ -17,6 +17,7 @@ struct LibraryView: View {
     /// once from the page frame; it does not move while scrolling.
     @State private var safeTop: CGFloat? = nil
     @State private var headerCollapse: CGFloat = 0
+    @State private var pageHeight: CGFloat = 852
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -36,12 +37,13 @@ struct LibraryView: View {
                 // into the island. Take whichever is larger; both name
                 // the same line in the same global coordinates as the
                 // header frame, so the rest offset is exactly 0.
-                .onAppear { safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top) }
+                .onAppear { safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top); pageHeight = geo.size.height + geo.frame(in: .global).minY }
                 .onChange(of: geo.safeAreaInsets.top) { _ in
                     safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
                 }
                 .onChange(of: geo.size) { _ in
                     safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
+                    pageHeight = geo.size.height + geo.frame(in: .global).minY
                 }
         })
         .textCase(nil)
@@ -50,7 +52,7 @@ struct LibraryView: View {
         // Always transparent on phone: the overlay name locks into this
         // bar, and a material backdrop would bury it.
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(isPhone && headerCollapse < 0.97 ? .dark : nil, for: .navigationBar)
+        .toolbarColorScheme(isPhone && headerCollapse > 0.5 ? .dark : nil, for: .navigationBar)
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)
@@ -62,12 +64,12 @@ struct LibraryView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        let t = min(max((headerCollapse - 0.97) / 0.03, 0), 1)
+                        let t = min(max(headerCollapse, 0), 1)
                         Image(systemName: "gearshape")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color(red: 1 - t, green: 1 - t, blue: 1 - t))
+                            .foregroundStyle(Color(red: t, green: t, blue: t))
                             .frame(width: 36, height: 36)
-                            .background(Circle().fill(Color.white.opacity(0.28 - 0.18 * t)))
+                            .background(Circle().fill(Color.gray.opacity(0.18 + 0.10 * t)))
                     }
                     .accessibilityLabel("设置")
                 }
@@ -184,7 +186,8 @@ struct LibraryView: View {
                 width: geo.size.width,
                 height: geo.size.height,
                 contentInset: phoneLayout.contentInset,
-                background: Theme.LikedMusic.background(colorScheme),
+                background: colorScheme == .dark ? Theme.LikedMusic.background(colorScheme) : Color(red: 0.937, green: 0.937, blue: 0.957),
+                pageHeight: pageHeight,
                 onAvatarTap: { showSettings = true },
                 onLoginTap: { showLogin = true },
                 onProgress: { headerCollapse = $0 })
@@ -199,9 +202,9 @@ struct LibraryView: View {
 /// collapse = clamp(scrollY/131), progress = clamp(scrollY/158).
 /// Circular cover radius 51 shrinks only to 0.55x and is swallowed by
 /// the 540-frame UserAvatarMask clip + blur (max 10) + black fade +
-/// vignette. Blue is only the cover-colour gradient (opacity 0.85,
-/// scaleY-compressed, fading at progress >= 0.97, ink white -> black).
-/// No pull-down expansion state. Island position is estimated; iOS
+/// vignette. Static state is grey background, black text, no blue.
+/// Pulling down expands the circle into a full-screen image with
+/// white name over it. Island position is estimated; iOS
 /// has no public API for it.
 private struct TelegramProfileHeader: View {
     let entries: [LibraryAccountEntry]
@@ -211,6 +214,7 @@ private struct TelegramProfileHeader: View {
     let height: CGFloat
     let contentInset: CGFloat
     let background: Color
+    let pageHeight: CGFloat
     let onAvatarTap: () -> Void
     let onLoginTap: () -> Void
     let onProgress: (CGFloat) -> Void
@@ -221,6 +225,8 @@ private struct TelegramProfileHeader: View {
         // Rest header top is safeTop + 12 by construction; never sampled.
         let measured = (safeTop + 12) - headerTop
         let scrollY = width > 700 ? 0 : min(max(measured, 0), 158)
+        // Pull down: expand the circular avatar into a full-screen image.
+        let expand = width > 700 ? 0 : clamp01(-measured / 240)
         let frame = (clamp01(scrollY / 120) * 540).rounded()
         let collapse = clamp01(scrollY / 131)
         let progress = clamp01(scrollY / 158)
@@ -232,13 +238,11 @@ private struct TelegramProfileHeader: View {
         let cover = frame / 540
         let expandedHeight: CGFloat = 44 + 210          // 254
         let visibleHeight = expandedHeight - min(scrollY, 158)
-        let gradientScaleY = visibleHeight / expandedHeight
         let nameOffset = -min(scrollY, 131) + 7 * collapse
         let nameScale = 1 - 0.4 * collapse
         let subtitleScale = 1 - 0.2 * collapse
-        let gradFade = clamp01((progress - 0.97) / 0.03)
-        let inkValue = 1 - gradFade
-        let ink = Color(red: inkValue, green: inkValue, blue: inkValue)
+        // Static: black text on grey. Expanded over the photo: white.
+        let ink = Color(red: expand, green: expand, blue: expand)
         let centerX = width / 2
         let fullWidth = width + contentInset * 2
         let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
@@ -260,22 +264,9 @@ private struct TelegramProfileHeader: View {
             // + fixed blue gradient, scaleY-compressed from the top.
             Rectangle()
                 .fill(background)
-                .frame(width: fullWidth, height: visibleHeight)
-                .position(x: centerX, y: localY(visibleHeight / 2))
+                .frame(width: fullWidth, height: max(visibleHeight, pageHeight * expand))
+                .position(x: centerX, y: localY(max(visibleHeight, pageHeight * expand) / 2))
                 .allowsHitTesting(false)
-            Rectangle()
-                .fill(RadialGradient(
-                    colors: [Color(red: 0x3a / 255, green: 0x96 / 255, blue: 0xe6 / 255),
-                             Color(red: 0x1e / 255, green: 0x64 / 255, blue: 0xc8 / 255),
-                             Color(red: 0x0e / 255, green: 0x36 / 255, blue: 0x80 / 255)],
-                    center: UnitPoint(x: 0.5, y: 0.45),
-                    startRadius: 0, endRadius: max(fullWidth, expandedHeight) * 0.75))
-                .frame(width: fullWidth, height: expandedHeight)
-                .scaleEffect(x: 1, y: gradientScaleY, anchor: .top)
-                .position(x: centerX, y: localY(expandedHeight / 2))
-                .opacity(0.85 * (1 - gradFade))
-                .allowsHitTesting(false)
-
             // Layer 3: mask composite. Black cover -> photo (clip r51,
             // blur) -> black fade -> vignette, all clipped into the
             // Avatar + Line mask paths. Past op a layer stops rendering.
@@ -287,12 +278,12 @@ private struct TelegramProfileHeader: View {
                             CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
                                 Image(systemName: "person.crop.circle.fill")
                                     .resizable().scaledToFill()
-                                    .foregroundStyle(Color.white.opacity(0.85))
+                                    .foregroundStyle(.secondary)
                             }
                         } else {
                             Image(systemName: "person.crop.circle.fill")
                                 .resizable().scaledToFill()
-                                .foregroundStyle(Color.white.opacity(0.85))
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .frame(width: 122, height: 122)
@@ -316,7 +307,31 @@ private struct TelegramProfileHeader: View {
                     if let avatarPath { avatarPath.fill(Color.white) }
                 }
             }
+            .opacity(expand > 0 ? 0 : 1)
             .allowsHitTesting(false)
+
+            // Pull-down expansion: same photo morphs from the Ø102
+            // circle to a full-screen image (corner 51 -> 0).
+            if expand > 0 {
+                let imgW = 102 + (fullWidth - 102) * expand
+                let imgH = 102 + (pageHeight - 102) * expand
+                let imgY = restY + (pageHeight / 2 - restY) * expand
+                Group {
+                    if let entry = entries.first {
+                        CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .resizable().scaledToFill().foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Image(systemName: "person.crop.circle.fill")
+                            .resizable().scaledToFill().foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: imgW, height: imgH)
+                .clipShape(RoundedRectangle(cornerRadius: 51 * (1 - expand)))
+                .position(x: centerX, y: localY(imgY))
+                .allowsHitTesting(false)
+            }
 
             // Avatar tap target at rest (disc itself is masked).
             Color.clear
@@ -347,7 +362,7 @@ private struct TelegramProfileHeader: View {
             }
             .frame(width: max(160, width - 32), height: 28)
             .scaleEffect(nameScale)
-            .position(x: centerX, y: localY(190 + nameOffset))
+            .position(x: centerX, y: localY((190 + nameOffset) + (pageHeight - 96 - 190) * expand))
             .allowsHitTesting(entries.isEmpty && collapse < 0.5)
 
             Group {
@@ -366,11 +381,11 @@ private struct TelegramProfileHeader: View {
             }
             .frame(width: max(160, width - 32), height: 18)
             .scaleEffect(subtitleScale)
-            .opacity(0.85 * (1 - collapse))
-            .position(x: centerX, y: localY(218 + nameOffset + collapse))
+            .opacity(0.85 * max(1 - collapse, expand))
+            .position(x: centerX, y: localY((218 + nameOffset + collapse) + (pageHeight - 64 - 218) * expand))
             .allowsHitTesting(false)
         }
-        .onChange(of: progress) { onProgress($0) }
+        .onChange(of: expand) { onProgress($0) }
     }
 }
 
