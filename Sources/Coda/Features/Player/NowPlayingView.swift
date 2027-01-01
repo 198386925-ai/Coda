@@ -81,6 +81,7 @@ struct NowPlayingView: View {
     @State private var iPadPanel: IPadPanel = .lyrics
     @State private var iPadComments: SongCommentsStore?
     @State private var playlistTrack: Track?
+    @State private var showsVolumeSlider = false
 
     var body: some View {
         GeometryReader { geo in
@@ -294,25 +295,28 @@ struct NowPlayingView: View {
     }
 
     private func playbackControls<Utility: View>(width: CGFloat, animated: Bool = false,
-                                                 metrics: ControlMetrics? = nil,
+                                                 metrics: ControlMetrics? = nil, fig2: Bool = false,
                                                  @ViewBuilder utility: () -> Utility) -> some View {
         let metrics = metrics ?? ControlMetrics(width: width)
         return VStack(spacing: 0) {
             controlLayer(animated: animated, offset: 180, showDelay: 0.025, hideDelay: 0.075) {
-                NowPlayingScrubber(showsRemainingTime: true, rowHeight: metrics.progressHeight,
-                                   trackHeight: metrics.trackHeight)
+                NowPlayingScrubber(showsRemainingTime: !fig2, rowHeight: fig2 ? 44 : metrics.progressHeight,
+                                   trackHeight: metrics.trackHeight, showsQualityControl: !fig2)
             }
-            Color.clear.frame(height: metrics.progressGap)
+            Color.clear.frame(height: fig2 ? 10 : metrics.progressGap)
             controlLayer(animated: animated, offset: 165, showDelay: 0.05, hideDelay: 0.05) {
-                PlayerTransportControls(width: width, height: metrics.transportHeight)
+                PlayerTransportControls(width: width, height: fig2 ? 92 : metrics.transportHeight,
+                                        bigThree: fig2)
             }
-            Color.clear.frame(height: metrics.transportGap)
-            controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
-                volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
+            Color.clear.frame(height: fig2 ? 20 : metrics.transportGap)
+            if !fig2 {
+                controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
+                    volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
+                }
+                Color.clear.frame(height: metrics.utilityGap)
             }
-            Color.clear.frame(height: metrics.utilityGap)
             controlLayer(animated: animated, offset: 128, showDelay: 0.10, hideDelay: 0) {
-                utility().frame(height: metrics.utilityHeight)
+                utility().frame(height: fig2 ? 56 : metrics.utilityHeight)
             }
         }
         .frame(width: width)
@@ -595,9 +599,7 @@ struct NowPlayingView: View {
         GeometryReader { available in
             let controlsWidth = portraitControlsWidth(availableWidth: width)
             let metrics = ControlMetrics(width: controlsWidth)
-            let controlsHeight = metrics.progressHeight + metrics.progressGap
-                + metrics.transportHeight + metrics.transportGap
-                + metrics.volumeHeight + metrics.utilityGap + metrics.utilityHeight
+            let controlsHeight: CGFloat = 44 + 10 + 92 + 20 + 56
             let coverLyricsHeight: CGFloat = player.lyrics?.isEmpty == false ? 76 : 0
             let coverSize = max(0, min(width,
                 available.size.height - controlsHeight - iPadMetadataHeight - 32 - coverLyricsHeight))
@@ -698,7 +700,7 @@ struct NowPlayingView: View {
     private func portraitPlaybackControls(width: CGFloat, allowsArtwork: Bool,
                                           metrics: ControlMetrics? = nil) -> some View {
         let controlsWidth = portraitControlsWidth(availableWidth: width)
-        return playbackControls(width: controlsWidth, animated: true, metrics: metrics) {
+        return playbackControls(width: controlsWidth, animated: true, metrics: metrics, fig2: true) {
             portraitUtilityBar(allowsArtwork: allowsArtwork)
         }
         .background {
@@ -775,48 +777,68 @@ struct NowPlayingView: View {
         }
     }
 
+    /// Fig-2 bottom row: four round buttons evenly spread —
+    /// lyrics, playback device, volume, queue.
     private func portraitUtilityBar(allowsArtwork: Bool) -> some View {
-        HStack(spacing: 0) {
-            CurrentPlaybackDeviceButton()
-                .layoutPriority(-1)
-            Spacer(minLength: 12)
-            HStack(spacing: Theme.Spacing.small) {
-                iPadPanelButton("text.bubble", label: "歌曲评论", selected: iPadPanel == .comments && playlistTrack == nil) {
-                    if let track = player.currentTrack, iPadComments?.trackID != track.id {
-                        iPadComments = SongCommentsStore(track: track)
-                    }
-                    iPadPanel = iPadPanel == .comments && playlistTrack == nil ? .lyrics : .comments
-                    playlistTrack = nil
+        let lyricsSelected = iPadPanel == .lyrics && playlistTrack == nil
+            && (!allowsArtwork || showsSingleColumnLyrics)
+        return HStack(spacing: 0) {
+            roundUtilityButton("quote.bubble.fill", label: "歌词",
+                               tint: lyricsSelected ? .red : .white) {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { portraitControlsCollapsed = false }
+                if allowsArtwork {
+                    showsSingleColumnLyrics = iPadPanel == .lyrics && playlistTrack == nil
+                        ? !showsSingleColumnLyrics : true
                 }
-                .disabled(player.currentTrack == nil)
-                iPadPanelButton("list.bullet", label: "待播清单", selected: iPadPanel == .queue && playlistTrack == nil) {
-                    iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
-                    playlistTrack = nil
-                }
-                iPadPanelButton("quote.bubble", label: "歌词",
-                                selected: iPadPanel == .lyrics && playlistTrack == nil
-                                    && (!allowsArtwork || showsSingleColumnLyrics)) {
-                    // Only the resident page layers animate. Do not propagate
-                    // a layout animation into the lyric glyphs or volume slider.
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        portraitControlsCollapsed = false
-                    }
-                    if allowsArtwork {
-                        showsSingleColumnLyrics = iPadPanel == .lyrics && playlistTrack == nil
-                            ? !showsSingleColumnLyrics : true
-                    }
-                    playlistTrack = nil
-                    iPadPanel = .lyrics
-                }
-                .accessibilityValue(iPadPanel == .lyrics && playlistTrack == nil
-                    && (!allowsArtwork || showsSingleColumnLyrics) ? "已显示" : "已收起")
-                .accessibilityHint(allowsArtwork ? "切换歌词与大封面" : "显示歌词")
-                .accessibilityIdentifier("portraitLyricsToggle")
+                playlistTrack = nil
+                iPadPanel = .lyrics
             }
-            .fixedSize(horizontal: true, vertical: false)
+            Spacer()
+            ZStack {
+                Circle().fill(.white.opacity(0.08)).frame(width: 52, height: 52)
+                CurrentPlaybackDeviceButton(showsName: false, tint: .red, iconSize: 22,
+                                            controlWidth: 52, controlHeight: 52,
+                                            iconHorizontalOffset: 0)
+            }
+            .frame(width: 52, height: 52)
+            Spacer()
+            roundUtilityButton("speaker.wave.2.fill", label: "音量",
+                               tint: showsVolumeSlider ? .red : .white) {
+                showsVolumeSlider.toggle()
+            }
+            Spacer()
+            roundUtilityButton("list.bullet", label: "待播清单",
+                               tint: iPadPanel == .queue && playlistTrack == nil ? .red : .white) {
+                iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
+                playlistTrack = nil
+            }
         }
+        .padding(.horizontal, 8)
+        .overlay(alignment: .top) {
+            if showsVolumeSlider {
+                volumeControl(rowHeight: 32)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Capsule().fill(.black.opacity(0.35)))
+                    .offset(y: -52)
+            }
+        }
+    }
+
+    private func roundUtilityButton(_ icon: String, label: String, tint: Color,
+                                    action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 52, height: 52)
+                .background(Circle().fill(.white.opacity(0.08)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel(label)
     }
 
     #endif
