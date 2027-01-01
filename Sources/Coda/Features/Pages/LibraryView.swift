@@ -173,6 +173,29 @@ struct LibraryView: View {
         return t * t * (3 - 2 * t)
     }
 
+    /// Dynamic Island phones get Telegram's suck-in; others keep the fade.
+    @ViewBuilder
+    private func avatarLayer<Fallback: View>(entry: LibraryAccountEntry?, geo: GeometryProxy,
+                                             headerTop: CGFloat, offset: CGFloat, pull: CGFloat,
+                                             @ViewBuilder fallback: () -> Fallback) -> some View {
+        #if os(iOS)
+        if geo.size.width <= 700, let inset = TelegramIslandAvatar.islandInset {
+            let full = geo.size.width + phoneLayout.contentInset * 2
+            TelegramIslandAvatar(url: entry?.avatarURL.flatMap(URL.init(string:)),
+                                 inset: inset, offset: offset, pull: pull,
+                                 hostTop: headerTop, width: full) {
+                showSettings = true
+            }
+            // Top-aligned to the header, horizontally centred.
+            .position(x: geo.size.width / 2, y: (inset + 220) / 2)
+        } else {
+            fallback()
+        }
+        #else
+        fallback()
+        #endif
+    }
+
     /// One copy of avatar/name/platform, drawn as an overlay on the
     /// header block inside the scroll content, so its pose is computed
     /// from the header's own frame in the same layout pass that moves
@@ -254,24 +277,27 @@ struct LibraryView: View {
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
-                if avatarRadius > 0.5 {
-                    ZStack {
-                        if let entry = entries.first {
-                            CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
+                avatarLayer(entry: entries.first, geo: geo, headerTop: headerTop,
+                            offset: offset, pull: pull) {
+                    if avatarRadius > 0.5 {
+                        ZStack {
+                            if let entry = entries.first {
+                                CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
+                                    Image(systemName: "person.crop.circle.fill")
+                                        .resizable().scaledToFill().foregroundStyle(.secondary)
+                                }
+                            } else {
                                 Image(systemName: "person.crop.circle.fill")
                                     .resizable().scaledToFill().foregroundStyle(.secondary)
                             }
-                        } else {
-                            Image(systemName: "person.crop.circle.fill")
-                                .resizable().scaledToFill().foregroundStyle(.secondary)
                         }
+                        .frame(width: avatarRadius * 2, height: avatarRadius * 2)
+                        .clipShape(Circle())
+                        .position(avatarCenter)
+                        .opacity(avatarAlpha)
+                        .onTapGesture { if suction < 0.1 { showSettings = true } }
+                        .allowsHitTesting(suction < 0.1)
                     }
-                    .frame(width: avatarRadius * 2, height: avatarRadius * 2)
-                    .clipShape(Circle())
-                    .position(avatarCenter)
-                    .opacity(avatarAlpha)
-                    .onTapGesture { if suction < 0.1 { showSettings = true } }
-                    .allowsHitTesting(suction < 0.1)
                 }
 
                 VStack(spacing: platformGap - 27) {
