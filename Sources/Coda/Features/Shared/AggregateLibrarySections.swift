@@ -530,7 +530,7 @@ struct AggregateLibrarySections: View {
         VStack(alignment: .leading, spacing: sectionSpacing) {
             SectionHeader(title: "收藏的专辑", subtitle: "\(collections.albums.count)") { openDestination(.collections) }
                 .padding(.horizontal, inset)
-            HomeCoverShelf(items: Array(collections.albums.prefix(24)), cardWidth: Theme.Layout.cardSize, rows: 1) { album in
+            HomeCoverShelf(items: Array(collections.albums.prefix(24)), cardWidth: Theme.Layout.cardSize, rows: 1, horizontalInset: inset) { album in
                 Button { openDestination(.album(album.shown.id)) } label: {
                     AlbumWallCard(album: album.shown, providers: album.providers)
                 }
