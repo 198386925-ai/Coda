@@ -16,6 +16,12 @@ struct LibraryView: View {
     /// Global Y of the safe area top (navigation bar bottom), measured
     /// once from the page frame; it does not move while scrolling.
     @State private var safeTop: CGFloat? = nil
+    /// Pull-down cover latch: once pulled past the threshold the cover
+    /// stays expanded after release (Telegram), until scrolled up.
+    @State private var coverLatched = false
+    @State private var coverLatch: CGFloat = 0
+    @State private var pullState: CGFloat = 0
+    @State private var offsetState: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -109,7 +115,11 @@ struct LibraryView: View {
                     if isPhone {
                         // Reserved room for the identity at rest (avatar
                         // centre row+50, name row+135, platform row+165).
-                        Color.clear.frame(height: 138)
+                        // Extra room while the cover is latched open, so
+                        // the name below the cover never sits on the
+                        // shortcut row. The pull term keeps the shortcuts
+                        // at their settled place while still holding.
+                        Color.clear.frame(height: 138 + 250 * coverSpacerFactor)
                     }
                     accountHeader
                 }
@@ -125,6 +135,11 @@ struct LibraryView: View {
                 PlayerClearanceSpacer()
             }
         }
+    }
+
+    private var coverSpacerFactor: CGFloat {
+        let collapse = 1 - smoothstep(0, 120, offsetState)
+        return max(0, coverLatch * collapse - pullState / 250)
     }
 
     private var accountHeader: some View {
@@ -177,12 +192,13 @@ struct LibraryView: View {
     @ViewBuilder
     private func avatarLayer<Fallback: View>(entry: LibraryAccountEntry?, geo: GeometryProxy,
                                              headerTop: CGFloat, offset: CGFloat, pull: CGFloat,
+                                             expand: CGFloat,
                                              @ViewBuilder fallback: () -> Fallback) -> some View {
         #if os(iOS)
         if geo.size.width <= 700, let inset = TelegramIslandAvatar.islandInset {
             let full = geo.size.width + phoneLayout.contentInset * 2
             TelegramIslandAvatar(url: entry?.avatarURL.flatMap(URL.init(string:)),
-                                 inset: inset, offset: offset, pull: pull,
+                                 inset: inset, offset: offset, pull: pull, expand: expand,
                                  hostTop: headerTop, width: full) {
                 showSettings = true
             }
@@ -243,11 +259,16 @@ struct LibraryView: View {
             let avatarAlpha = 1 - smoothstep(0, 50, offset)
             let nameRestY = row + 135
             let nameLockY = row - 8.35
-            // Pull-down cover expansion (160pt to full, matching
-            // TelegramIslandAvatar): name/platform ride down over
-            // the cover's faded bottom, like Telegram.
-            let expand = smoothstep(0, 160, pull)
-            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6 + expand * 140
+            // Pull-down cover: expands with the pull, then stays
+            // latched open after release; scrolling up collapses it
+            // over 120pt into the island suction.
+            let expandPull = smoothstep(0, 160, pull)
+            let expandLatched = coverLatch * (1 - smoothstep(0, 120, offset))
+            let expand = max(expandPull, expandLatched)
+            let coverH = TelegramIslandAvatar.screenHeight * 0.46
+            let baseNameY = max(nameLockY, nameRestY - offset) + pull * 0.6
+            let expandedNameY = coverH + 26 - offset
+            let nameY = baseNameY * (1 - expand) + expandedNameY * expand
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
@@ -282,7 +303,7 @@ struct LibraryView: View {
                     .allowsHitTesting(false)
 
                 avatarLayer(entry: entries.first, geo: geo, headerTop: headerTop,
-                            offset: offset, pull: pull) {
+                            offset: offset, pull: pull, expand: expand) {
                     if avatarRadius > 0.5 {
                         ZStack {
                             if let entry = entries.first {
@@ -345,6 +366,22 @@ struct LibraryView: View {
                 .position(x: geo.size.width / 2,
                           y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
                 .allowsHitTesting(entries.isEmpty && shrink < 0.5)
+            }
+            .onChange(of: Int(pull.rounded())) { _ in
+                pullState = pull
+                if pull > 70, !coverLatched {
+                    coverLatched = true
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        coverLatch = 1
+                    }
+                }
+            }
+            .onChange(of: Int(offset.rounded())) { _ in
+                offsetState = offset
+                if offset > 130, coverLatched {
+                    coverLatched = false
+                    coverLatch = 0
+                }
             }
         }
     }
