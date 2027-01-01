@@ -9,15 +9,13 @@ struct LibraryView: View {
     @ObservedObject private var aggregate = AggregateMode.shared
     @State private var showSettings = false
     /// How far the phone header has scrolled up, in points. Drives the
-    /// single overlay identity (Telegram 540-frame mask into the island, name lock).
+    /// single overlay identity (avatar suction into the island, name lock).
     /// Global minY of the header block, as measured. The rest position is
     /// derived from the safe area in the overlay, never sampled, so a
     /// pull-down cannot pollute it.
     /// Global Y of the safe area top (navigation bar bottom), measured
     /// once from the page frame; it does not move while scrolling.
     @State private var safeTop: CGFloat? = nil
-    @State private var headerCollapse: CGFloat = 0
-    @State private var pageHeight: CGFloat = 852
     @Environment(\.colorScheme) private var colorScheme
 
     var phoneLayout = PhonePageLayout()
@@ -37,13 +35,12 @@ struct LibraryView: View {
                 // into the island. Take whichever is larger; both name
                 // the same line in the same global coordinates as the
                 // header frame, so the rest offset is exactly 0.
-                .onAppear { safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top); pageHeight = geo.size.height + geo.frame(in: .global).minY }
+                .onAppear { safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top) }
                 .onChange(of: geo.safeAreaInsets.top) { _ in
                     safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
                 }
                 .onChange(of: geo.size) { _ in
                     safeTop = max(geo.frame(in: .global).minY, geo.safeAreaInsets.top)
-                    pageHeight = geo.size.height + geo.frame(in: .global).minY
                 }
         })
         .textCase(nil)
@@ -52,7 +49,6 @@ struct LibraryView: View {
         // Always transparent on phone: the overlay name locks into this
         // bar, and a material backdrop would bury it.
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(isPhone && headerCollapse > 0.5 ? .dark : nil, for: .navigationBar)
         .panelRefresh(key: "ios-library:\(account.sessionRevision):\(account.libraryRevision):\(SidebarResources.playbackRevision)") { force in
             async let saved: Void = AggregateCollections.shared.refresh(force: force)
             await refresh(force: force)
@@ -64,12 +60,7 @@ struct LibraryView: View {
                     Button {
                         showSettings = true
                     } label: {
-                        let t = min(max(headerCollapse, 0), 1)
                         Image(systemName: "gearshape")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(Color(red: t, green: t, blue: t))
-                            .frame(width: 36, height: 36)
-                            .background(Circle().fill(Color.gray.opacity(0.18 + 0.10 * t)))
                     }
                     .accessibilityLabel("设置")
                 }
@@ -116,8 +107,8 @@ struct LibraryView: View {
                 // The section spacing, then the account header's top padding.
                 VStack(spacing: 16) {
                     if isPhone {
-                        // Reserved room for the identity at rest
-                        // (avatar centre 127, name row+123).
+                        // Reserved room for the identity at rest (avatar
+                        // centre row+50, name row+135, platform row+165).
                         Color.clear.frame(height: 138)
                     }
                     accountHeader
@@ -175,218 +166,159 @@ struct LibraryView: View {
         return extras
     }
 
-    // MARK: - Phone identity (Telegram profile header, rewritten)
+    // MARK: - Phone identity overlay (island suction)
 
-    private var identityOverlay: some View {
-        GeometryReader { geo in
-            TelegramProfileHeader(
-                entries: LibraryAccountEntry.enabled,
-                headerTop: geo.frame(in: .global).minY,
-                safeTop: safeTop ?? (geo.frame(in: .global).minY - 12),
-                width: geo.size.width,
-                height: geo.size.height,
-                contentInset: phoneLayout.contentInset,
-                background: colorScheme == .dark ? Theme.LikedMusic.background(colorScheme) : Color(red: 0.937, green: 0.937, blue: 0.957),
-                pageHeight: pageHeight,
-                onAvatarTap: { showSettings = true },
-                onLoginTap: { showLogin = true },
-                onProgress: { headerCollapse = $0 })
-        }
+    private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
+        return t * t * (3 - 2 * t)
     }
 
-}
+    /// One copy of avatar/name/platform, drawn as an overlay on the
+    /// header block inside the scroll content, so its pose is computed
+    /// from the header's own frame in the same layout pass that moves
+    /// the content: no @State round trip, no lagging second copy.
+    /// Geometry reimplemented from Regram's profile collapse (the
+    /// formulas, not its code), at its own rest geometry: avatar
+    /// diameter 120 centred at row+50, name row+135, platform row+165
+    /// (row = navigation button-row centre, 22pt above the safe area
+    /// top), suction over the first 135pt of scroll, avatar centre
+    /// lerping to the island centre, radius `60 * (1 - suction)^0.85`,
+    /// neck joining at suction 0.299, name locking at row-6.8 and
+    /// platform at row+9.9, shrinking over the last 36pt of travel.
+    /// Offset is the header frame's own displacement from rest, so at
+    /// rest it is exactly 0 and the avatar is fully shown. The pocket
+    /// fades in only once the content top reaches the collapsed head.
+    /// The island frame is estimated (125x37, 11pt from the top); iOS
+    /// has no public API for it.
+    private var identityOverlay: some View {
+        GeometryReader { geo in
+            let entries = LibraryAccountEntry.enabled
+            let headerTop = geo.frame(in: .global).minY
+            // Until the safe area is measured, pose at rest: no jump
+            // from an assumed value on the first frame.
+            let safeTop = safeTop ?? (headerTop - 12)
+            let restTop = safeTop + 12
+            let measuredOffset = restTop - headerTop
+            // No dead zone: the avatar moves from the first point,
+            // like the original. Landscape has no island suction.
+            let landscape = geo.size.width > 700
+            let rawOffset = landscape ? 0 : measuredOffset
+            let offset = max(0, rawOffset)
+            // Pull-down: the whole identity group follows at 0.6,
+            // lagging the content like the original, so the avatar
+            // never presses into the name.
+            let pull = min(rawOffset < 0 ? -rawOffset : 0, 120)
+            let suction = min(offset / 135, 1)
+            let row = safeTop - 22
+            let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
+            // No island suction: the avatar rides up with the content
+            // and fades out before it reaches the island. No black
+            // neck, no half-sucked avatar hanging under the cutout.
+            let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull * 0.6))
+            let avatarCenter = CGPoint(x: avatarRest.x, y: avatarRest.y - offset)
+            let avatarRadius = 60 * (1 + min(pull, 90) / 450)
+            let avatarAlpha = 1 - smoothstep(0, 50, offset)
+            let nameRestY = row + 135
+            let nameLockY = row - 8.35
+            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
+            let collapse = nameRestY - nameLockY
+            let shrink = smoothstep(collapse - 36, collapse, offset)
+            let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
+            let platformScale = 1 - shrink * (1 - CGFloat(11) / 17)
+            let platformGap = 30 - shrink * (30 - 16.7)
+            // Pocket fades in with the name shrink (from ~106pt) and is
+            // fully opaque before the name locks (~142pt), so playlist
+            // rows never cross the locked name/platform text.
+            let pocket = smoothstep(106, 138, offset)
+            // Name width: nearly full at rest, leaving the gear its
+            // room only once locked; long names scale, never truncate.
+            let nameWidth = max(160, geo.size.width - 32 - shrink * 108)
 
-/// Telegram iOS profile header, rewritten from the single-file HTML spec
-/// (telegram-island-avatar.html). One scrollY drives everything:
-/// p = clamp(scrollY/120), frame = round(p*540),
-/// collapse = clamp(scrollY/131), progress = clamp(scrollY/158).
-/// Circular cover radius 51 shrinks only to 0.55x and is swallowed by
-/// the 540-frame UserAvatarMask clip + blur (max 10) + black fade +
-/// vignette. Static state is grey background, black text, no blue.
-/// Pulling down expands the circle into a full-screen image with
-/// white name over it. Island position is estimated; iOS
-/// has no public API for it.
-private struct TelegramProfileHeader: View {
-    let entries: [LibraryAccountEntry]
-    let headerTop: CGFloat
-    let safeTop: CGFloat
-    let width: CGFloat
-    let height: CGFloat
-    let contentInset: CGFloat
-    let background: Color
-    let pageHeight: CGFloat
-    let onAvatarTap: () -> Void
-    let onLoginTap: () -> Void
-    let onProgress: (CGFloat) -> Void
-
-    private func clamp01(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
-
-    var body: some View {
-        // Rest header top is safeTop + 12 by construction; never sampled.
-        let measured = (safeTop + 12) - headerTop
-        let scrollY = width > 700 ? 0 : min(max(measured, 0), 158)
-        // Pull down: expand the circular avatar into a full-screen image.
-        let expand = width > 700 ? 0 : clamp01(-measured / 240)
-        let frame = (clamp01(scrollY / 120) * 540).rounded()
-        let collapse = clamp01(scrollY / 131)
-        let progress = clamp01(scrollY / 158)
-        let restY: CGFloat = 47.5 + 234 * 0.34          // 127.06
-        let discY = restY - scrollY + 17 * collapse
-        let discScale = 1 + (0.55 - 1) * collapse
-        let photoBlur = 10 * clamp01(-0.1 + 1.1 * frame / 540)
-        let fade = clamp01(-0.25 + 1.55 * frame / 540)
-        let cover = frame / 540
-        let expandedHeight: CGFloat = 44 + 210          // 254
-        let visibleHeight = expandedHeight - min(scrollY, 158)
-        let nameOffset = -min(scrollY, 131) + 7 * collapse
-        let nameScale = 1 - 0.4 * collapse
-        let subtitleScale = 1 - 0.2 * collapse
-        // Static: black text on grey. Expanded over the photo: white.
-        let ink = Color(red: expand, green: expand, blue: expand)
-        let centerX = width / 2
-        let fullWidth = width + contentInset * 2
-        let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
-        // Mask comp -> screen: x = centre + (cx - 170) * 0.34,
-        // y = 47.5 + (cy - 20) * 0.34. No extra offset.
-        let maskTransform: (CGPoint) -> CGPoint = { point in
-            CGPoint(x: centerX + (point.x - 170) * 0.34,
-                    y: localY(47.5 + (point.y - 20) * 0.34))
-        }
-        let linePath = TelegramIslandMask.path(TelegramIslandMask.line,
-                                               frame: Double(frame),
-                                               transform: maskTransform)
-        let avatarPath = TelegramIslandMask.path(TelegramIslandMask.avatar,
-                                                 frame: Double(frame),
-                                                 transform: maskTransform)
-
-        ZStack {
-            // Layer 1/2: solid header block (content clipped behind it)
-            // + fixed blue gradient, scaleY-compressed from the top.
-            Rectangle()
-                .fill(background)
-                .frame(width: fullWidth, height: max(visibleHeight, pageHeight * expand))
-                .position(x: centerX, y: localY(max(visibleHeight, pageHeight * expand) / 2))
-                .allowsHitTesting(false)
-            // Layer 3: mask composite. Black cover -> photo (clip r51,
-            // blur) -> black fade -> vignette, all clipped into the
-            // Avatar + Line mask paths. Past op a layer stops rendering.
             ZStack {
-                Color.black.opacity(cover)
-                ZStack {
-                    Group {
+                // Frosted pocket, not a flat colour band: material
+                // masked to fade out at its bottom edge, covering the
+                // whole top region so unclipped content cannot show
+                // through around the island or behind the locked name.
+                // Page-background gradient, not material: no visible
+                // band against the page colour, soft bottom edge.
+                Rectangle()
+                    .fill(LinearGradient(
+                        stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
+                                .init(color: Theme.LikedMusic.background(colorScheme), location: 0.88),
+                                .init(color: Theme.LikedMusic.background(colorScheme).opacity(0), location: 1)],
+                        startPoint: .top, endPoint: .bottom))
+                    .frame(width: geo.size.width + phoneLayout.contentInset * 2,
+                           height: row + 34)
+                    .position(x: geo.size.width / 2,
+                              y: localY((row + 34) / 2))
+                    .opacity(pocket)
+                    .allowsHitTesting(false)
+
+                if avatarRadius > 0.5 {
+                    ZStack {
                         if let entry = entries.first {
                             CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
                                 Image(systemName: "person.crop.circle.fill")
-                                    .resizable().scaledToFill()
-                                    .foregroundStyle(.secondary)
+                                    .resizable().scaledToFill().foregroundStyle(.secondary)
                             }
                         } else {
                             Image(systemName: "person.crop.circle.fill")
-                                .resizable().scaledToFill()
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 122, height: 122)
-                    .blur(radius: photoBlur)
-                    Color.black.opacity(fade)
-                        .frame(width: 122, height: 122)
-                    RadialGradient(colors: [.clear, .black.opacity(0.8 * cover)],
-                                   center: .center, startRadius: 44, endRadius: 51)
-                        .frame(width: 102, height: 102)
-                }
-                .frame(width: 102, height: 102)
-                .clipShape(Circle())
-                .scaleEffect(discScale)
-                .position(x: centerX, y: localY(discY))
-            }
-            .frame(width: width, height: height)
-            .position(x: centerX, y: height / 2)
-            .mask {
-                ZStack {
-                    if let linePath { linePath.fill(Color.white) }
-                    if let avatarPath { avatarPath.fill(Color.white) }
-                }
-            }
-            .opacity(expand > 0 ? 0 : 1)
-            .allowsHitTesting(false)
-
-            // Pull-down expansion: same photo morphs from the Ø102
-            // circle to a full-screen image (corner 51 -> 0).
-            if expand > 0 {
-                let imgW = 102 + (fullWidth - 102) * expand
-                let imgH = 102 + (pageHeight - 102) * expand
-                let imgY = restY + (pageHeight / 2 - restY) * expand
-                Group {
-                    if let entry = entries.first {
-                        CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
-                            Image(systemName: "person.crop.circle.fill")
                                 .resizable().scaledToFill().foregroundStyle(.secondary)
                         }
-                    } else {
-                        Image(systemName: "person.crop.circle.fill")
-                            .resizable().scaledToFill().foregroundStyle(.secondary)
                     }
+                    .frame(width: avatarRadius * 2, height: avatarRadius * 2)
+                    .clipShape(Circle())
+                    .position(avatarCenter)
+                    .opacity(avatarAlpha)
+                    .onTapGesture { if suction < 0.1 { showSettings = true } }
+                    .allowsHitTesting(suction < 0.1)
                 }
-                .frame(width: imgW, height: imgH)
-                .clipShape(RoundedRectangle(cornerRadius: 51 * (1 - expand)))
-                .position(x: centerX, y: localY(imgY))
-                .allowsHitTesting(false)
-            }
 
-            // Avatar tap target at rest (disc itself is masked).
-            Color.clear
-                .frame(width: 102, height: 102)
-                .contentShape(Circle())
-                .position(x: centerX, y: localY(discY))
-                .onTapGesture { if scrollY < 10 { onAvatarTap() } }
-                .allowsHitTesting(scrollY < 10)
-
-            // Layer 4: name + subtitle, above the mask.
-            Group {
-                if let entry = entries.first {
-                    Text(entry.nickname)
-                        .font(.system(size: 27, weight: .bold))
-                        .foregroundStyle(ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                } else {
-                    Button(action: onLoginTap) {
-                        Text("登录 Yowave")
-                            .font(.system(size: 27, weight: .bold))
-                            .foregroundStyle(ink)
+                VStack(spacing: platformGap - 27) {
+                    if let entry = entries.first {
+                        Text(entry.nickname)
+                            .font(.system(size: 28, weight: .bold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
+                            .frame(width: nameWidth, height: 34)
+                            .scaleEffect(nameScale)
+                    } else {
+                        Button { showLogin = true } label: {
+                            Text("登录 Yowave")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(Theme.accent)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.5)
+                                .frame(width: nameWidth, height: 34)
+                                .scaleEffect(nameScale)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
-            }
-            .frame(width: max(160, width - 32), height: 28)
-            .scaleEffect(nameScale)
-            .position(x: centerX, y: localY((190 + nameOffset) + (pageHeight - 96 - 190) * expand))
-            .allowsHitTesting(entries.isEmpty && collapse < 0.5)
-
-            Group {
-                if entries.isEmpty {
-                    Text("Yowave")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(ink)
-                } else {
-                    HStack(spacing: 8) {
-                        ForEach(entries) { entry in
-                            PlatformMark(provider: entry.provider, size: 16)
+                    // Logged-in platforms show as icons, not text.
+                    Group {
+                        if entries.isEmpty {
+                            Text("Yowave")
+                                .font(.system(size: 17, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            HStack(spacing: 8) {
+                                ForEach(entries) { entry in
+                                    PlatformMark(provider: entry.provider, size: 16)
+                                }
+                            }
+                            .foregroundStyle(.secondary)
                         }
                     }
-                    .foregroundStyle(ink)
+                    .frame(width: nameWidth, height: 20)
+                    .scaleEffect(platformScale)
                 }
+                .position(x: geo.size.width / 2,
+                          y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
+                .allowsHitTesting(entries.isEmpty && shrink < 0.5)
             }
-            .frame(width: max(160, width - 32), height: 18)
-            .scaleEffect(subtitleScale)
-            .opacity(0.85 * max(1 - collapse, expand))
-            .position(x: centerX, y: localY((218 + nameOffset + collapse) + (pageHeight - 64 - 218) * expand))
-            .allowsHitTesting(false)
         }
-        .onChange(of: expand) { onProgress($0) }
     }
+
 }
 
 private struct IdentityScrollClip: ViewModifier {
