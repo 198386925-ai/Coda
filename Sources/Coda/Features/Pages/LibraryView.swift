@@ -9,7 +9,7 @@ struct LibraryView: View {
     @ObservedObject private var aggregate = AggregateMode.shared
     @State private var showSettings = false
     /// How far the phone header has scrolled up, in points. Drives the
-    /// single overlay identity (avatar suction into the island, name lock).
+    /// single overlay identity (Telegram 540-frame mask into the island, name lock).
     /// Global minY of the header block, as measured. The rest position is
     /// derived from the safe area in the overlay, never sampled, so a
     /// pull-down cannot pollute it.
@@ -107,8 +107,8 @@ struct LibraryView: View {
                 // The section spacing, then the account header's top padding.
                 VStack(spacing: 16) {
                     if isPhone {
-                        // Reserved room for the identity at rest (avatar
-                        // centre row+50, name row+135, platform row+165).
+                        // Reserved room for the identity at rest
+                        // (avatar centre 127, name row+123).
                         Color.clear.frame(height: 138)
                     }
                     accountHeader
@@ -166,7 +166,7 @@ struct LibraryView: View {
         return extras
     }
 
-    // MARK: - Phone identity overlay (island suction)
+    // MARK: - Phone identity overlay (Telegram island mask)
 
     private func smoothstep(_ edge0: CGFloat, _ edge1: CGFloat, _ x: CGFloat) -> CGFloat {
         let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
@@ -174,79 +174,52 @@ struct LibraryView: View {
     }
 
     /// One copy of avatar/name/platform, drawn as an overlay on the
-    /// header block inside the scroll content, so its pose is computed
-    /// from the header's own frame in the same layout pass that moves
-    /// the content: no @State round trip, no lagging second copy.
-    /// Geometry reimplemented from Regram's profile collapse (the
-    /// formulas, not its code), at its own rest geometry: avatar
-    /// diameter 120 centred at row+50, name row+135, platform row+165
-    /// (row = navigation button-row centre, 22pt above the safe area
-    /// top), suction over the first 135pt of scroll, avatar centre
-    /// lerping to the island centre, radius `60 * (1 - suction)^0.85`,
-    /// neck joining at suction 0.299, name locking at row-6.8 and
-    /// platform at row+9.9, shrinking over the last 36pt of travel.
-    /// Offset is the header frame's own displacement from rest, so at
-    /// rest it is exactly 0 and the avatar is fully shown. The pocket
-    /// fades in only once the content top reaches the collapsed head.
-    /// The island frame is estimated (125x37, 11pt from the top); iOS
-    /// has no public API for it.
+    /// header block inside the scroll content. Telegram profile spec:
+    /// circular cover radius 51, 540-frame UserAvatarMask vector mask
+    /// (Line op 544, Avatar op 153, past op stops rendering), disc
+    /// shrinks only to 0.55x with blur max 10 + black fade + vignette,
+    /// frame = clamp(scrollY/120)*540, name travels 131 and shrinks
+    /// to 0.6x locking in the bar, subtitle 0.8x fading out. No
+    /// pull-down expansion state. Island frame is estimated; iOS has
+    /// no public API for it.
     private var identityOverlay: some View {
         GeometryReader { geo in
             let entries = LibraryAccountEntry.enabled
             let headerTop = geo.frame(in: .global).minY
-            // Until the safe area is measured, pose at rest: no jump
-            // from an assumed value on the first frame.
             let safeTop = safeTop ?? (headerTop - 12)
             let restTop = safeTop + 12
             let measuredOffset = restTop - headerTop
-            // No dead zone: the avatar moves from the first point,
-            // like the original. Landscape has no island suction.
             let landscape = geo.size.width > 700
-            let rawOffset = landscape ? 0 : measuredOffset
-            let offset = max(0, rawOffset)
-            // Pull-down: the whole identity group follows at 0.6,
-            // lagging the content like the original, so the avatar
-            // never presses into the name.
-            let pull = min(rawOffset < 0 ? -rawOffset : 0, 120)
-            let suction = min(offset / 135, 1)
+            // Telegram profile spec (540-frame UserAvatarMask): no
+            // pull-down expansion state; scrollY clamps at 0.
+            let scrollY = landscape ? 0 : min(max(measuredOffset, 0), 158)
+            let collapse = scrollY / 158
+            let frame = min(scrollY / 120, 1) * 540
+            let cover = frame / 540
             let row = safeTop - 22
             let localY: (CGFloat) -> CGFloat = { $0 - headerTop }
-            // Telegram profile: rest avatar separate below island; scrolling
-            // up it shrinks, stretches into a droplet, a black liquid bridge
-            // joins it to the island and it flows in. Scrolling down it
-            // drips back out. Island estimated 125x37 at top 11.
-            let islandCenterY = localY(max(29.5, row - 52))
-            let avatarRest = CGPoint(x: geo.size.width / 2, y: localY(row + 50 + pull * 0.6))
-            let ease = suction * suction * (3 - 2 * suction)
-            let avatarCenter = CGPoint(x: avatarRest.x,
-                y: avatarRest.y + (islandCenterY - avatarRest.y) * ease)
-            let avatarRadius = 60 * pow(1 - suction, 0.85) * (1 + min(pull, 90) / 450)
-            let avatarAlpha = 1 - smoothstep(0.92, 1, suction)
-            let stretch = sin(.pi * min(suction, 1))
-            let bridge = smoothstep(0.22, 0.45, suction) * (1 - smoothstep(0.88, 1, suction))
-            let nameRestY = row + 135
-            let nameLockY = row - 8.35
-            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6
-            let collapse = nameRestY - nameLockY
-            let shrink = smoothstep(collapse - 36, collapse, offset)
-            let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
-            let platformScale = 1 - shrink * (1 - CGFloat(11) / 17)
-            let platformGap = 30 - shrink * (30 - 16.7)
-            // Pocket fades in with the name shrink (from ~106pt) and is
-            // fully opaque before the name locks (~142pt), so playlist
-            // rows never cross the locked name/platform text.
-            let pocket = smoothstep(106, 138, offset)
-            // Name width: nearly full at rest, leaving the gear its
-            // room only once locked; long names scale, never truncate.
-            let nameWidth = max(160, geo.size.width - 32 - shrink * 108)
+            // AVATAR_RADIUS 51, MASK_SCALE 51/150, ISLAND_MASK_TOP 47.5,
+            // MASK_AVATAR_CENTER_Y 234: rest centre 47.5 + 234*0.34.
+            let restY: CGFloat = 47.5 + 234 * 0.34
+            let discY = restY - scrollY + 17 * collapse
+            let discScale = 1 - (1 - 0.55) * collapse
+            let photoBlur = 10 * min(max(-0.1 + 1.1 * cover, 0), 1)
+            let fade = min(max(-0.25 + 1.55 * cover, 0), 1)
+            // NAME_TRAVEL 131, name shrinks to 0.6x and locks in the bar;
+            // subtitle/platform shrinks to 0.8x and fades out.
+            let nameRestY = row + 123
+            let nameY = nameRestY - 131 * collapse
+            let nameScale = 1 - 0.4 * collapse
+            let platformScale = 1 - 0.2 * collapse
+            let pocket = smoothstep(106, 138, scrollY)
+            let nameWidth = max(160, geo.size.width - 32 - collapse * 108)
+            let centerX = geo.size.width / 2
+            let maskTransform: (CGPoint) -> CGPoint = { point in
+                CGPoint(x: centerX + (point.x - 170) * 0.34,
+                        y: localY(47.5 + (point.y - 20) * 0.34))
+            }
 
             ZStack {
-                // Frosted pocket, not a flat colour band: material
-                // masked to fade out at its bottom edge, covering the
-                // whole top region so unclipped content cannot show
-                // through around the island or behind the locked name.
-                // Page-background gradient, not material: no visible
-                // band against the page colour, soft bottom edge.
                 Rectangle()
                     .fill(LinearGradient(
                         stops: [.init(color: Theme.LikedMusic.background(colorScheme), location: 0),
@@ -255,34 +228,30 @@ struct LibraryView: View {
                         startPoint: .top, endPoint: .bottom))
                     .frame(width: geo.size.width + phoneLayout.contentInset * 2,
                            height: row + 34)
-                    .position(x: geo.size.width / 2,
-                              y: localY((row + 34) / 2))
+                    .position(x: centerX, y: localY((row + 34) / 2))
                     .opacity(pocket)
                     .allowsHitTesting(false)
 
-                if bridge > 0.01 {
-                    // Black liquid bridge (metaball neck) island -> droplet.
-                    Path { path in
-                        let topY = islandCenterY + 10
-                        let botY = avatarCenter.y
-                        let topW = 34 * bridge + 6
-                        let botW = max(avatarRadius * 0.72, 4)
-                        let cx = geo.size.width / 2
-                        let midY = (topY + botY) / 2
-                        path.move(to: CGPoint(x: cx - topW, y: topY))
-                        path.addQuadCurve(to: CGPoint(x: cx - botW, y: botY),
-                                          control: CGPoint(x: cx - topW * 0.35, y: midY))
-                        path.addLine(to: CGPoint(x: cx + botW, y: botY))
-                        path.addQuadCurve(to: CGPoint(x: cx + topW, y: topY),
-                                          control: CGPoint(x: cx + topW * 0.35, y: midY))
-                        path.closeSubpath()
-                    }
-                    .fill(Color.black)
-                    .opacity(bridge)
-                    .allowsHitTesting(false)
+                // 540-frame vector mask, not metaball blur: Line
+                // (op 544) droplet under the island, Avatar (op 153)
+                // circle deforming into a droplet. Past op a layer
+                // stops rendering, so nothing hangs at the end.
+                if let path = TelegramIslandMask.path(TelegramIslandMask.line,
+                                                      frame: Double(frame),
+                                                      transform: maskTransform) {
+                    path.fill(Color.black).allowsHitTesting(false)
                 }
-                if avatarRadius > 0.5 {
-                    ZStack {
+                if let path = TelegramIslandMask.path(TelegramIslandMask.avatar,
+                                                      frame: Double(frame),
+                                                      transform: maskTransform) {
+                    path.fill(Color.black).allowsHitTesting(false)
+                }
+
+                // Circular cover: radius 51, only shrinks to 0.55x,
+                // swallowed by mask clipping + blur (max 10) + black
+                // fade + vignette, never to zero.
+                ZStack {
+                    Group {
                         if let entry = entries.first {
                             CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) {
                                 Image(systemName: "person.crop.circle.fill")
@@ -293,17 +262,21 @@ struct LibraryView: View {
                                 .resizable().scaledToFill().foregroundStyle(.secondary)
                         }
                     }
-                    .frame(width: avatarRadius * 2, height: avatarRadius * 2)
-                    .clipShape(Circle())
-                    .overlay(Circle().fill(Color.black.opacity(suction * 0.88)))
-                    .scaleEffect(x: 1 - 0.28 * stretch, y: 1 + 0.55 * stretch)
-                    .position(avatarCenter)
-                    .opacity(avatarAlpha)
-                    .onTapGesture { if suction < 0.1 { showSettings = true } }
-                    .allowsHitTesting(suction < 0.1)
+                    .scaleEffect(1.25)
+                    .blur(radius: photoBlur)
+                    Color.black.opacity(fade)
+                    RadialGradient(colors: [.clear, .black.opacity(0.8 * cover)],
+                                   center: .center, startRadius: 23, endRadius: 51)
                 }
+                .frame(width: 102, height: 102)
+                .clipShape(Circle())
+                .scaleEffect(discScale)
+                .position(x: centerX, y: localY(discY))
+                .onTapGesture { if scrollY < 10 { showSettings = true } }
+                .allowsHitTesting(scrollY < 10)
 
-                VStack(spacing: platformGap - 27) {
+                // Name above the avatar mask.
+                VStack(spacing: 3) {
                     if let entry = entries.first {
                         Text(entry.nickname)
                             .font(.system(size: 28, weight: .bold))
@@ -323,7 +296,6 @@ struct LibraryView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    // Logged-in platforms show as icons, not text.
                     Group {
                         if entries.isEmpty {
                             Text("Yowave")
@@ -340,10 +312,10 @@ struct LibraryView: View {
                     }
                     .frame(width: nameWidth, height: 20)
                     .scaleEffect(platformScale)
+                    .opacity(1 - collapse)
                 }
-                .position(x: geo.size.width / 2,
-                          y: localY(nameY + (platformGap - 27 + 54) / 2 - 17))
-                .allowsHitTesting(entries.isEmpty && shrink < 0.5)
+                .position(x: centerX, y: localY(nameY + 28))
+                .allowsHitTesting(entries.isEmpty && collapse < 0.5)
             }
         }
     }
