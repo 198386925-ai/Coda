@@ -7,11 +7,12 @@ struct HomeCoverShelf<Item: Identifiable, Card: View>: View {
     var cardWidth: CGFloat = Theme.Layout.cardSize
     /// Cards stacked in each column.
     var rows = 2
+    var horizontalInset: CGFloat = Theme.Layout.contentInset
     @ViewBuilder let card: (Item) -> Card
 
     var body: some View {
         HorizontalPagingScrollView(itemCount: items.count, resetKey: items.first?.id,
-                                   loading: loading, paginatesLocally: false) { visibleCount in
+                                   loading: loading, horizontalInset: horizontalInset, paginatesLocally: false) { visibleCount in
             LazyHStack(alignment: .top, spacing: Theme.Spacing.component) {
                 ForEach(0..<((visibleCount + rows - 1) / rows), id: \.self) { column in
                     VStack(alignment: .leading, spacing: Theme.Spacing.group) {
