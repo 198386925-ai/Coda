@@ -247,7 +247,7 @@ struct LibraryView: View {
             // TelegramIslandAvatar): name/platform ride down over
             // the cover's faded bottom, like Telegram.
             let expand = smoothstep(0, 160, pull)
-            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6 + expand * 390
+            let nameY = max(nameLockY, nameRestY - offset) + pull * 0.6 + expand * 140
             let collapse = nameRestY - nameLockY
             let shrink = smoothstep(collapse - 36, collapse, offset)
             let nameScale = 1 - shrink * (1 - CGFloat(17) / 28)
