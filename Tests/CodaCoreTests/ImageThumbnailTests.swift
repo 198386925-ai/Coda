@@ -28,16 +28,26 @@ struct ImageThumbnailTests {
     private let cover = "https://example.test/large-cover.jpg"
 
     @Test func resizingReplacesAnExistingSizeAndPreservesOtherParameters() throws {
-        let url = try #require("http://example.test/cover.jpg?param=2048y2048&version=2".resizedImageURL(96))
+        // Only NetEase's CDN understands `param=`; other hosts keep their
+        // URL intact and carry the decode bound in the local fragment.
+        let url = try #require("http://p1.music.126.net/cover.jpg?param=2048y2048&version=2".resizedImageURL(96))
         let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
         #expect(components.scheme == "https")
         #expect(components.queryItems?.filter { $0.name == "param" }.map(\.value) == ["96y96"])
         #expect(components.queryItems?.first { $0.name == "version" }?.value == "2")
+
+        let other = try #require("https://example.test/cover.jpg?version=2".resizedImageURL(96))
+        #expect(other.query == "version=2")
+        #expect(other.localImagePixelLimit == 96)
+        #expect(other.imageSourceURL.absoluteString == "https://example.test/cover.jpg?version=2")
+        #expect("".resizedImageURL(96) == nil)
+        #expect("not a url".resizedImageURL(96) == nil)
     }
 
     @Test func kugouResizingUpdatesResourcePathInsteadOfOnlyAddingNeteaseParameter() throws {
         let url = try #require("https://imge.kugou.com/stdmusic/300/20230910/cover.jpg".resizedImageURL(1536))
         #expect(url.path == "/stdmusic/1536/20230910/cover.jpg")
+        #expect(url.query == nil)
     }
 
     @Test func resizingPreservesNeteaseImageProcessingPipeline() throws {
@@ -69,7 +79,8 @@ struct ImageThumbnailTests {
 
     @Test func nonPhotoQQImagesKeepTheDecodeBound() throws {
         let url = try #require("https://y.gtimg.cn/mediastyle/global/img/cover_like.png".resizedImageURL(96))
-        #expect(url.query == "param=96y96")
+        #expect(url.query == nil)
+        #expect(url.localImagePixelLimit == 96)
     }
 
     #if os(macOS)

@@ -304,6 +304,11 @@ final class AggregateMode: ObservableObject {
             ToastCenter.shared.show(String(localized: "启用\(provider.name)账号后即可收藏歌曲"))
             return
         }
+        let network = DownloadManager.shared.network
+        guard !(network.isKnown && !network.connected) else {
+            ToastCenter.shared.show(String(localized: "离线时不能收藏，联网后再试"))
+            return
+        }
         guard pendingLikes.insert(trackID).inserted else { return }
         defer {
             pendingLikes.remove(trackID)

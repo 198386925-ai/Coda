@@ -26,6 +26,11 @@ private final class TrackRowPlaybackState: ObservableObject {
         var trackID: Int?
         var isPlaying: Bool
         var showNowPlaying: Bool
+        /// Queue position, so a repeated song lights only the row playing.
+        var currentIndex: Int
+        var source: PlaySource
+        var queueCount: Int
+        var shuffleEnabled: Bool
     }
 
     static let shared = TrackRowPlaybackState()
@@ -35,13 +40,23 @@ private final class TrackRowPlaybackState: ObservableObject {
     private init() {
         let player = PlayerService.shared
         snapshot = Snapshot(trackID: player.currentTrack?.id, isPlaying: player.isPlaying,
-                            showNowPlaying: player.showNowPlaying)
-        subscription = Publishers.CombineLatest3(
-            player.$currentTrack.map { $0?.id }.removeDuplicates(),
-            player.$isPlaying.removeDuplicates(),
-            player.$showNowPlaying.removeDuplicates()
+                            showNowPlaying: player.showNowPlaying,
+                            currentIndex: player.currentIndex, source: player.source,
+                            queueCount: player.queue.count, shuffleEnabled: player.shuffleEnabled)
+        subscription = Publishers.CombineLatest(
+            Publishers.CombineLatest3(
+                player.$currentTrack.map { $0?.id }.removeDuplicates(),
+                player.$isPlaying.removeDuplicates(),
+                player.$showNowPlaying.removeDuplicates()),
+            Publishers.CombineLatest4(
+                player.$currentIndex.removeDuplicates(),
+                player.$source.removeDuplicates(),
+                player.$queue.map(\.count).removeDuplicates(),
+                player.$shuffleEnabled.removeDuplicates())
         )
-        .map { Snapshot(trackID: $0.0, isPlaying: $0.1, showNowPlaying: $0.2) }
+        .map { Snapshot(trackID: $0.0.0, isPlaying: $0.0.1, showNowPlaying: $0.0.2,
+                        currentIndex: $0.1.0, source: $0.1.1, queueCount: $0.1.2,
+                        shuffleEnabled: $0.1.3) }
         .removeDuplicates()
         .sink { [weak self] in self?.snapshot = $0 }
     }
@@ -104,6 +119,10 @@ struct TrackRow: View {
     /// Set when the row lives inside a user's own playlist (enables 删除).
     var removableFromPlaylistID: Int?
     var onRemoved: (() -> Void)?
+    /// This row's position in the playback queue it starts, when known.
+    var queueIndex: Int?
+    var queueSource: PlaySource?
+    var queueCount: Int?
     var onRecommendationReduced: ((Track) -> Void)?
     var onDeleteFromCloud: ((Track) -> Void)?
     let onPlay: () -> Void
@@ -129,6 +148,8 @@ struct TrackRow: View {
     @State private var tapHighlightTask: Task<Void, Never>?
     #endif
     @State private var reducingRecommendationIDs: Set<Int> = []
+    @State private var confirmDeleteFromPlaylist = false
+    @State private var confirmRemoveDownload = false
     /// Only this track's download state, so another row's transfer cannot
     /// re-evaluate this body four times a second.
     @ObservedObject private var downloadState: TrackDownloadState
@@ -137,6 +158,7 @@ struct TrackRow: View {
          highlightsTopRanks: Bool = false, showsDuration: Bool = true, showsTrailingActions: Bool = true, showsLikeButton: Bool = true, showsAlbumSubtitle: Bool = false,
          chartRank: Int? = nil, previousChartRank: Int? = nil, chartGrowthRatio: Double? = nil,
          trailingText: String? = nil, removableFromPlaylistID: Int? = nil, onRemoved: (() -> Void)? = nil,
+         queueIndex: Int? = nil, queueSource: PlaySource? = nil, queueCount: Int? = nil,
          onRecommendationReduced: ((Track) -> Void)? = nil, onDeleteFromCloud: ((Track) -> Void)? = nil, onPlay: @escaping () -> Void) {
         self.chartGrowthRatio = chartGrowthRatio
         self.chartRank = chartRank
@@ -154,6 +176,9 @@ struct TrackRow: View {
         self.trailingText = trailingText
         self.removableFromPlaylistID = removableFromPlaylistID
         self.onRemoved = onRemoved
+        self.queueIndex = queueIndex
+        self.queueSource = queueSource
+        self.queueCount = queueCount
         self.onRecommendationReduced = onRecommendationReduced
         self.onPlay = onPlay
         _downloadState = ObservedObject(wrappedValue: DownloadManager.shared.trackState(for: track.id))
@@ -162,6 +187,14 @@ struct TrackRow: View {
     private var versions: [AggregateSearch.Hit<Track>] { trackVersions[track.id] ?? [] }
     private var isCurrent: Bool {
         guard let playing = playback.snapshot.trackID else { return false }
+        // A row that knows its queue position lights only when that exact
+        // occurrence is playing; other lists fall back to the song itself.
+        if let queueIndex, let queueSource, let queueCount,
+           !playback.snapshot.shuffleEnabled,
+           playback.snapshot.source == queueSource,
+           playback.snapshot.queueCount == queueCount {
+            return playing == track.id && playback.snapshot.currentIndex == queueIndex
+        }
         return playing == track.id || versions.contains { $0.item.id == playing }
     }
     private var isHovering: Bool { hoveredTrackID == track.id }
@@ -205,10 +238,29 @@ struct TrackRow: View {
                 HStack(spacing: Theme.Spacing.tight + 2) {
                     if showsPlatformMarks { PlatformMarkRow(providers: versions.map(\.provider), size: 14) }
                     if showsAlbumSubtitle, !track.album.name.isEmpty {
-                        Text("\(track.artistNames)\(!isCompact && style == .likedMusic ? " · " : " - ")\(track.album.name)")
-                            .font(Theme.Typography.secondary)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        HStack(spacing: 0) {
+                            artistLinks
+                            Text(!isCompact && style == .likedMusic ? " · " : " - ")
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                            if track.album.id != 0 {
+                                Button {
+                                    openDestination(.album(track.album.id))
+                                } label: {
+                                    Text(track.album.name).lineLimit(1)
+                                }
+                                .buttonStyle(.plain)
+                                .font(Theme.Typography.secondary)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("打开专辑：\(track.album.name)")
+                            } else {
+                                Text(track.album.name)
+                                    .font(Theme.Typography.secondary)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .lineLimit(1)
                     } else {
                         artistLinks
                     }
@@ -286,6 +338,22 @@ struct TrackRow: View {
         }
         #endif
         .contextMenu { contextMenuItems }
+        .confirmationDialog("从歌单删除？", isPresented: $confirmDeleteFromPlaylist,
+                            titleVisibility: .visible) {
+            Button("删除", role: .destructive) { deleteFromPlaylist() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("「\(track.name)」会从这个歌单移除，歌曲本身还在。删完可以撤销。")
+        }
+        .confirmationDialog("移除下载？", isPresented: $confirmRemoveDownload,
+                            titleVisibility: .visible) {
+            Button("移除下载", role: .destructive) {
+                Task { await DownloadManager.shared.deleteLocalAudio(trackID: track.id) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("「\(track.name)」的离线文件会被删除。")
+        }
         .onChange(of: track.id) { _ in
             hoveredTrackID = nil
             #if os(iOS)
@@ -315,18 +383,35 @@ struct TrackRow: View {
     #endif
 
     private func playSelectedTrack() {
-        if needsNetwork { ToastCenter.shared.show(String(localized: "此歌曲需要联网播放")) }
-        else if isPlayable { onPlay() }
+        if needsNetwork {
+            ToastCenter.shared.show(String(localized: "离线时只能播放已下载的歌曲，这首还没下载"))
+            return
+        }
+        if let reason = playability.reason, !isOffline {
+            ToastCenter.shared.show(String(localized: "\(reason)，正在尝试其他音源"))
+        }
+        onPlay()
+    }
+
+    private func deleteFromPlaylist() {
+        guard let pid = removableFromPlaylistID else { return }
+        Task {
+            do {
+                try await MusicLibrary.playlistTracks(op: "del", playlistID: pid, trackIDs: [track.id])
+                onRemoved?()
+            } catch {
+                ToastCenter.shared.show(error.localizedDescription)
+            }
+        }
     }
 
     @ViewBuilder
     private var artwork: some View {
         #if os(iOS)
-        Button(action: onPlay) {
+        Button(action: playSelectedTrack) {
             artworkImage
         }
         .buttonStyle(PressableButtonStyle(pressScale: 0.92))
-        .disabled(!isPlayable)
         .accessibilityLabel("播放：\(track.name)")
         #else
         if track.album.id != 0, !track.album.name.isEmpty {
@@ -358,51 +443,31 @@ struct TrackRow: View {
 
     @ViewBuilder
     private var artistLinks: some View {
-        #if os(iOS)
-        Text(track.artistNames)
-            .font(Theme.Typography.secondary)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        #else
-        if track.artists.count == 1, let artist = track.artists.first, artist.id != 0, !artist.name.isEmpty {
-            Button {
-                openDestination(.artist(artist.id))
-            } label: {
-                Text(artist.name)
-            }
-            .buttonStyle(.plain)
-            .font(Theme.Typography.secondary)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .accessibilityLabel("打开歌手：\(artist.name)")
-        } else {
-            let artists = track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
-            if artists.isEmpty {
-                Text(track.artistNames)
-                    .font(Theme.Typography.secondary)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            } else {
-                HStack(spacing: 0) {
-                    ForEach(Array(artists.enumerated()), id: \.offset) { index, artist in
-                        if index > 0 {
-                            Text(" / ")
-                        }
-                        Button {
-                            openDestination(.artist(artist.id))
-                        } label: {
-                            Text(artist.name)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("打开歌手：\(artist.name)")
-                    }
-                }
+        let artists = track.artists.filter { $0.id != 0 && !$0.name.isEmpty }
+        if artists.isEmpty {
+            Text(track.artistNames)
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(Array(artists.enumerated()), id: \.offset) { index, artist in
+                    if index > 0 {
+                        Text(" / ")
+                    }
+                    Button {
+                        openDestination(.artist(artist.id))
+                    } label: {
+                        Text(artist.name).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("打开歌手：\(artist.name)")
+                }
             }
+            .font(Theme.Typography.secondary)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
         }
-        #endif
     }
 
     private var artworkSize: CGFloat { denseRows ? denseArtworkSize : compactArtworkSize }
@@ -423,7 +488,7 @@ struct TrackRow: View {
             if isCurrent && !highlightsTopRanks {
                 PlayingIndicator(animating: playback.snapshot.isPlaying && !playback.snapshot.showNowPlaying)
             } else if isHovering, isPlayable, !highlightsTopRanks {
-                Button(action: onPlay) {
+                Button(action: playSelectedTrack) {
                     Image(systemName: "play.fill")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.primary)
@@ -544,8 +609,8 @@ struct TrackRow: View {
     @ViewBuilder
     private var contextMenuItems: some View {
         let account = AccountStore.shared
-        Button("播放") { onPlay() }
-        TrackDownloadActions(track: track)
+        Button("播放") { playSelectedTrack() }
+        TrackDownloadActions(track: track, onRemoveDownloadRequest: { confirmRemoveDownload = true })
         Button("下一首播放") {
             player.addToPlayNext(track)
         }
@@ -562,21 +627,11 @@ struct TrackRow: View {
         if let onDeleteFromCloud {
             Button("从云盘中删除", role: .destructive) { onDeleteFromCloud(track) }
         }
-        if let pid = removableFromPlaylistID {
-            Button("从歌单中删除", role: .destructive) {
-                Task {
-                    do {
-                        try await MusicLibrary.playlistTracks(op: "del", playlistID: pid, trackIDs: [track.id])
-                        onRemoved?()
-                        ToastCenter.shared.show(String(localized: "已从歌单中删除"))
-                    } catch {
-                        ToastCenter.shared.show(error.localizedDescription)
-                    }
-                }
-            }
+        if removableFromPlaylistID != nil {
+            Button("从歌单中删除", role: .destructive) { confirmDeleteFromPlaylist = true }
         }
-        #if os(macOS)
-        if !account.isLiked(track.id), let onRecommendationReduced {
+        if !account.isLiked(track.id), let onRecommendationReduced,
+           account.provider(for: track).supports(.recommendationFeedback) {
             Button(String(localized: "减少推荐"), role: .destructive) {
                 guard !isReducingRecommendation else { return }
                 let trackID = track.id
@@ -594,22 +649,25 @@ struct TrackRow: View {
             }
             .disabled(isReducingRecommendation)
         }
-        #endif
         Divider()
         if track.album.id != 0 {
             Button("查看专辑") {
                 openDestination(.album(track.album.id))
             }
         }
-        ForEach(track.artists.filter { $0.id != 0 && !$0.name.isEmpty }.prefix(3)) { artist in
+        ForEach(track.artists.filter { $0.id != 0 && !$0.name.isEmpty }) { artist in
             Button("查看歌手：\(artist.name)") {
                 openDestination(.artist(artist.id))
             }
         }
         Divider()
         Button("复制链接") {
-            Platform.copyToPasteboard(string: "https://music.163.com/#/song?id=\(track.id)")
-            ToastCenter.shared.show(String(localized: "链接已复制"))
+            if let url = track.musicShareURL {
+                Platform.copyToPasteboard(string: url.absoluteString)
+                ToastCenter.shared.show(String(localized: "链接已复制"))
+            } else {
+                ToastCenter.shared.show(String(localized: "这个平台没有可复制的歌曲链接"))
+            }
         }
         if let url = track.musicShareURL {
             ShareLink(item: url) {
@@ -628,13 +686,17 @@ private struct TrackRowFavoriteIcon: View {
     var body: some View {
         if account.provider(for: track).supportsFavoriteChanges {
             let liked = account.isLiked(track.id)
-            PlayerFavoriteIcon(liked: liked, size: 16, tint: Theme.accent)
-                .frame(width: 24, height: 24)
-                .opacity(liked ? 1 : 0)
-                .allowsHitTesting(false)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("已收藏")
-                .accessibilityHidden(!liked)
+            Button {
+                Task { await account.toggleLike(trackID: track.id) }
+            } label: {
+                PlayerFavoriteIcon(liked: liked, size: 16,
+                                   tint: liked ? Theme.accent : Color.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(liked ? "取消收藏" : "收藏")
+            .accessibilityHint(track.name)
         }
     }
 }
@@ -910,8 +972,11 @@ struct TrackListView: View {
     /// Queue started by tapping a row; defaults to the displayed tracks, so a
     /// filtered list can still play its whole collection.
     var playbackQueue: [Track]?
+    /// VIP / no-copyright / delisted marks by track ID, where known.
+    var playabilities: [Int: TrackPlayability] = [:]
     var removableFromPlaylistID: Int?
-    var onRemoved: ((Track) -> Void)?
+    /// The removed track and which occurrence of it was shown.
+    var onRemoved: ((Track, Int) -> Void)?
     var onDeleteFromCloud: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
     var onRecommendationReduced: ((Track, Track) -> Void)?
@@ -982,29 +1047,59 @@ struct TrackListView: View {
     }
 
     private func rows(in range: Range<Int>) -> some View {
-        ForEach(range.map { (index: $0, id: rowIDs?[$0] ?? String(tracks[$0].id)) }, id: \.id) { index, _ in
-            row(at: index)
+        // A repeated song gets one identity per occurrence; sharing the
+        // track ID made the rows swap state and highlight together.
+        var occurrences: [Int: Int] = [:]
+        let entries = tracks.indices.map { index -> (index: Int, id: String) in
+            let occurrence = occurrences[tracks[index].id, default: 0]
+            occurrences[tracks[index].id] = occurrence + 1
+            return (index, rowIDs?[index] ?? "\(tracks[index].id)#\(occurrence)")
         }
+        return ForEach(entries.filter { range.contains($0.index) }, id: \.id) { entry in
+            row(at: entry.index)
+        }
+    }
+
+    /// Which occurrence of its song the displayed row is.
+    private func occurrence(of index: Int) -> Int {
+        tracks[..<index].filter { $0.id == tracks[index].id }.count
+    }
+
+    /// The row's position in the queue it starts: the same occurrence of
+    /// the song, not the first one.
+    private func queueIndex(of index: Int, in queue: [Track]) -> Int {
+        let wanted = occurrence(of: index)
+        var seen = 0
+        for (position, track) in queue.enumerated() where track.id == tracks[index].id {
+            if seen == wanted { return position }
+            seen += 1
+        }
+        return min(index, max(0, queue.count - 1))
     }
 
     private func row(at index: Int) -> some View {
         let track = tracks[index]
+        let queue = playbackQueue ?? tracks
+        let startIndex = queueIndex(of: index, in: queue)
+        let occurrence = occurrence(of: index)
         let recommendationHandler = onRecommendationReduced
         let row = TrackRow(
             track: track,
             index: style == .albumTrack ? (track.trackNo > 0 ? track.trackNo : index + 1) : index + 1,
             style: style,
+            playability: playabilities[track.id] ?? .playable,
             showsLikeButton: showsLikeButton,
             showsAlbumSubtitle: showsAlbumSubtitle,
             trailingText: trailingText?(track),
             removableFromPlaylistID: removableFromPlaylistID,
-            onRemoved: { onRemoved?(track) },
+            onRemoved: { onRemoved?(track, occurrence) },
+            queueIndex: startIndex, queueSource: source, queueCount: queue.count,
             onRecommendationReduced: recommendationContext == nil || recommendationHandler == nil
                 ? nil
                 : { replacement in recommendationHandler?(track, replacement) },
             onDeleteFromCloud: onDeleteFromCloud
         ) {
-            player.play(tracks: playbackQueue ?? tracks, source: source, startAt: track,
+            player.play(tracks: queue, source: source, startAtIndex: startIndex,
                         context: context)
         }
         return VStack(spacing: 0) {

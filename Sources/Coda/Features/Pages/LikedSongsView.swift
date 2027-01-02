@@ -23,6 +23,12 @@ private final class LikedSongsSources: ObservableObject {
         subscriptions[id] = content.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         return content
     }
+
+    /// A different account must not inherit the previous one's lists.
+    func reset() {
+        contents = [:]
+        subscriptions = [:]
+    }
 }
 
 /// Every platform's liked songs together, or one platform's.
@@ -33,7 +39,16 @@ struct LikedSongsView: View {
     /// Nil lists every platform.
     @State private var selection: MusicProvider?
     @State private var filter = ""
-    @State private var sort: MusicLibrarySort = .original
+    @State private var sort: MusicLibrarySort = UserDefaults.standard
+        .string(forKey: "liked.sort")
+        .flatMap(MusicLibrarySort.init(rawValue:)) ?? .original
+    @ObservedObject private var bottomSearch = PlaylistBottomSearch.shared
+    @State private var bottomSearchToken = UUID()
+    @Environment(\.playlistPageVisible) private var pageVisible
+    #if os(iOS)
+    @State private var showSearch = false
+    #endif
+    private var phoneLayout = PhonePageLayout()
     private var trackLayout = MusicLibraryTrackLayout()
     private let player = PlayerService.shared
 
@@ -54,9 +69,9 @@ struct LikedSongsView: View {
         let shown = lists.filter { provider == nil || $0.provider == provider }
             .map { Source(provider: $0.provider, summary: $0.summary, content: sources.content(for: $0.summary.id)) }
         let tracks = Self.merge(shown.map(\.content.orderedTracks))
-        // Search narrows the rows; playback still queues the whole sorted list.
         let queue = sort.tracks(tracks, matching: "")
         let displayed = sort.tracks(tracks, matching: filter)
+        let searching = !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let isLoading = shown.contains { $0.content.isLoading } && tracks.isEmpty
         let error = shown.compactMap { source in
             source.content.errorMessage.map { shown.count > 1 ? "\(source.provider.name)：\($0)" : $0 }
@@ -72,13 +87,9 @@ struct LikedSongsView: View {
                                    filter: $filter, sort: $sort,
                                    historySource: $selection, historyProviders: lists.map(\.provider),
                                    historyAll: (String(localized: "全部平台"), "heart.fill",
-                                                String(localized: "红心来源"), "likedSourceMenu")) {
-                    if let single {
-                        player.play(tracks: queue, source: .playlist(single.summary.id),
-                                    context: .playlist(id: single.summary.id, name: single.summary.name))
-                    } else {
-                        player.play(tracks: queue, source: .none)
-                    }
+                                                String(localized: "红心来源"), "likedSourceMenu"),
+                                   showsSearchBar: !phoneLayout.isEnabled) {
+                    playAll(shown: shown, queue: searching ? displayed : queue, single: single)
                 }
             }
         } content: {
@@ -101,8 +112,8 @@ struct LikedSongsView: View {
                     tracks: displayed,
                     source: single.map { .playlist($0.summary.id) } ?? .none,
                     context: single.map { .playlist(id: $0.summary.id, name: $0.summary.name) },
-                    playbackQueue: queue,
-                    showsLikeButton: false
+                    playbackQueue: searching ? displayed : queue,
+                    showsLikeButton: true
                 )
             }
         }
@@ -116,11 +127,54 @@ struct LikedSongsView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .panelRefresh(key: "liked:\(account.libraryRevision):" + shown.map { "\($0.provider.rawValue):\($0.summary.id)" }.joined(separator: ",")) { _ in
+        #if os(iOS)
+        .modifier(PlaylistBottomSearchField(text: $filter, presented: $showSearch,
+                                            enabled: phoneLayout.isEnabled))
+        .onAppear { if pageVisible { bottomSearch.activate(token: bottomSearchToken) } }
+        .onDisappear { bottomSearch.deactivate(token: bottomSearchToken) }
+        .onChange(of: pageVisible) { visible in
+            if visible { bottomSearch.activate(token: bottomSearchToken) }
+            else { bottomSearch.deactivate(token: bottomSearchToken) }
+        }
+        .onChange(of: bottomSearch.request) { _ in
+            if bottomSearch.topToken == bottomSearchToken { showSearch = true }
+        }
+        #endif
+        .onChange(of: sort) { order in
+            UserDefaults.standard.set(order.rawValue, forKey: "liked.sort")
+        }
+        .onChange(of: account.sessionRevision) { _ in
+            // A new account starts with a clean search and its own lists.
+            filter = ""
+            sources.reset()
+        }
+        .onChange(of: selection) { _ in filter = "" }
+        .panelRefresh(key: "liked:\(account.sessionRevision):\(account.libraryRevision):" + shown.map { "\($0.provider.rawValue):\($0.summary.id)" }.joined(separator: ",")) { _ in
             await load(shown)
         }
         .safeAreaInset(edge: .top) {
             PanelRefreshFailure(message: tracks.isEmpty || error.isEmpty ? nil : error) { Task { await load(shown) } }
+        }
+    }
+
+    /// Loads every shown list first; a shortfall is said out loud instead
+    /// of silently queueing only what had arrived.
+    private func playAll(shown: [Source], queue: [Track], single: Source?) {
+        guard !queue.isEmpty else { return }
+        Task {
+            var complete = true
+            for source in shown {
+                if await !source.content.loadAll(summary: source.summary) { complete = false }
+            }
+            if !complete {
+                ToastCenter.shared.show(String(localized: "喜欢的歌曲还没载完，先播放已载入的"))
+            }
+            if let single {
+                player.play(tracks: queue, source: .playlist(single.summary.id),
+                            context: .playlist(id: single.summary.id, name: single.summary.name))
+            } else {
+                player.play(tracks: queue, source: .none)
+            }
         }
     }
 

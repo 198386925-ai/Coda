@@ -171,10 +171,11 @@ struct MusicTrackPanel: View {
     var context: PlayContext?
     /// Whole collection to queue when `tracks` is a filtered subset.
     var playbackQueue: [Track]?
+    var playabilities: [Int: TrackPlayability] = [:]
     var showsLikeButton = false
     var showsRowSeparators: Bool? = nil
     var removableFromPlaylistID: Int?
-    var onRemoved: ((Track) -> Void)?
+    var onRemoved: ((Track, Int) -> Void)?
     var onDeleteFromCloud: ((Track) -> Void)?
     var recommendationContext: RecommendationContext?
     var onRecommendationReduced: ((Track, Track) -> Void)?
@@ -206,6 +207,7 @@ struct MusicTrackPanel: View {
                       columns: MusicLibraryTrackLayout.columns(contentWidth: contentWidth, isPhone: isCompact),
                       showsRowSeparators: showsRowSeparators,
                       source: source, context: context, playbackQueue: playbackQueue,
+                      playabilities: playabilities,
                       removableFromPlaylistID: removableFromPlaylistID, onRemoved: onRemoved,
                       onDeleteFromCloud: onDeleteFromCloud,
                       recommendationContext: recommendationContext,
@@ -296,7 +298,13 @@ struct MusicLibraryHeaderLayout<Eyebrow: View, Metadata: View, Actions: View>: V
     var searchFocused: Binding<Bool>? = nil
     var searchPlaceholder: String = String(localized: "在歌单中搜索")
     @State private var showDescription = false
-    @State private var measuredWidth: CGFloat = 0
+    @State private var measuredWidth: CGFloat = {
+        #if os(iOS)
+        return UIScreen.main.bounds.width
+        #else
+        return 0
+        #endif
+    }()
     @Environment(\.musicLibraryContentWidth) private var contentWidth
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -591,6 +599,8 @@ struct MusicLibraryHeader: View {
     /// Overrides the switcher's meaning of nil (e.g. every platform's cloud).
     var historyAll: (title: String, icon: String, menuTitle: String, id: String)? = nil
     var clear: (() -> Void)? = nil
+    /// The liked page searches from the bottom bar on iPhone instead.
+    var showsSearchBar = true
     let play: () -> Void
 
     @State private var searchFocused = false
@@ -603,6 +613,7 @@ struct MusicLibraryHeader: View {
             avatarURL: account.profile?.avatarUrl,
             metadataText: subtitle.map { "\(tracks.count) 首歌曲 · \($0)" } ?? "\(tracks.count) 首歌曲",
             filter: $filter, searchFocused: $searchFocused,
+            showsSearchBar: showsSearchBar,
             searchPlaceholder: String(localized: "搜索歌曲")
         ) {
             playlistActions()
@@ -732,11 +743,9 @@ enum MusicLibrarySort: String, CaseIterable {
         case .artist: order = .artistName
         }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        return order.sorted(tracks).filter {
-            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
-                || $0.artistNames.localizedCaseInsensitiveContains(query)
-                || $0.album.name.localizedCaseInsensitiveContains(query)
-        }
+        let sorted = order.sorted(tracks)
+        guard !query.isEmpty else { return sorted }
+        return sorted.filter { Track.matches(haystack: $0.searchHaystack, query: query) }
     }
 }
 

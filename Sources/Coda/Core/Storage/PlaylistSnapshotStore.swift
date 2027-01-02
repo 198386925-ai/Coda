@@ -29,6 +29,24 @@ struct PlaylistSnapshot: Codable {
         privileges = privileges.filter { !ids.contains($0.key) }
     }
 
+    /// Removes one occurrence of a repeated song, leaving the others.
+    mutating func removeOccurrence(_ trackID: Int, occurrence: Int) {
+        func dropOne<T>(_ array: inout [T], id: (T) -> Int) {
+            var seen = 0
+            if let index = array.firstIndex(where: { element in
+                guard id(element) == trackID else { return false }
+                defer { seen += 1 }
+                return seen == occurrence
+            }) { array.remove(at: index) }
+        }
+        dropOne(&detail.tracks) { $0.id }
+        dropOne(&detail.trackIds) { $0.id }
+        detail.trackCount = detail.trackIds.count
+        if !detail.trackIds.contains(where: { $0.id == trackID }) {
+            privileges[trackID] = nil
+        }
+    }
+
     mutating func replaceRecommendation(_ trackID: Int, with replacement: Track) {
         guard detail.trackIds.contains(where: { $0.id == trackID })
                 || detail.tracks.contains(where: { $0.id == trackID }) else { return }
@@ -51,7 +69,8 @@ actor PlaylistSnapshotStore {
     let directory: URL
     private var refreshes: [URL: (token: UUID, background: Bool)] = [:]
     private var foregroundRefreshes: [URL: Set<UUID>] = [:]
-    private var removedTracks: [URL: Set<Int>] = [:]
+    private var removedTracks: [URL: [Int: Int]] = [:]
+    private var lastPrune: Date?
     private var recommendationReplacements: [URL: [Int: Track]] = [:]
 
     init(directory: URL) { self.directory = directory }
@@ -70,7 +89,7 @@ actor PlaylistSnapshotStore {
         let token = UUID()
         if !background { foregroundRefreshes[url, default: []].insert(token) }
         refreshes[url] = (token, background)
-        removedTracks[url] = []
+        removedTracks[url] = [:]
         recommendationReplacements[url] = [:]
         return token
     }
@@ -93,19 +112,84 @@ actor PlaylistSnapshotStore {
         let url = file(id: snapshot.detail.id, scope: scope)
         guard refreshes[url]?.token == token else { return }
         var snapshot = snapshot
+        pruneIfDue()
         for (id, replacement) in recommendationReplacements[url] ?? [:] {
             snapshot.replaceRecommendation(id, with: replacement)
         }
-        if let removed = removedTracks[url], !removed.isEmpty { snapshot.remove(removed) }
+        for (trackID, count) in removedTracks[url] ?? [:] {
+            for _ in 0..<count { snapshot.removeOccurrence(trackID, occurrence: 0) }
+        }
         try write(snapshot, to: url)
     }
 
-    func remove(trackID: Int, playlistID: Int, scope: String) throws {
-        let url = file(id: playlistID, scope: scope)
-        if refreshes[url] != nil { removedTracks[url, default: []].insert(trackID) }
-        guard var snapshot = load(id: playlistID, scope: scope) else { return }
-        snapshot.remove([trackID])
+    /// Writes a snapshot outside a refresh (rename, subscribe, undo),
+    /// still honouring deletions recorded during an in-flight refresh.
+    func update(_ snapshot: PlaylistSnapshot, scope: String) throws {
+        let url = file(id: snapshot.detail.id, scope: scope)
+        var snapshot = snapshot
+        for (id, replacement) in recommendationReplacements[url] ?? [:] {
+            snapshot.replaceRecommendation(id, with: replacement)
+        }
+        for (trackID, count) in removedTracks[url] ?? [:] {
+            for _ in 0..<count { snapshot.removeOccurrence(trackID, occurrence: 0) }
+        }
         try write(snapshot, to: url)
+    }
+
+    func remove(trackID: Int, playlistID: Int, scope: String, occurrence: Int = 0) throws {
+        let url = file(id: playlistID, scope: scope)
+        if refreshes[url] != nil { removedTracks[url, default: [:]][trackID, default: 0] += 1 }
+        guard var snapshot = load(id: playlistID, scope: scope) else { return }
+        snapshot.removeOccurrence(trackID, occurrence: occurrence)
+        try write(snapshot, to: url)
+    }
+
+    /// A deleted or unsubscribed playlist leaves no snapshot behind, in any
+    /// account scope, so history cannot resurrect it offline.
+    func delete(id: Int) {
+        let scopes = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil)) ?? []
+        for scope in scopes {
+            let url = scope.appendingPathComponent("\(id).json")
+            try? FileManager.default.removeItem(at: url)
+            refreshes[url] = nil
+            foregroundRefreshes[url] = nil
+            removedTracks[url] = nil
+            recommendationReplacements[url] = nil
+        }
+    }
+
+    /// Snapshots are a cache, not an archive: drop ones untouched for
+    /// `maxAge`, then the oldest until the whole store fits `maxBytes`.
+    func prune(maxAge: TimeInterval = 90 * 86_400, maxBytes: Int64 = 64 * 1_024 * 1_024,
+               now: Date = .now) {
+        let manager = FileManager.default
+        guard let scopes = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        else { return }
+        var files: [(url: URL, size: Int64, modified: Date)] = []
+        for scope in scopes {
+            for url in (try? manager.contentsOfDirectory(
+                at: scope, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? [] {
+                let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+                files.append((url, Int64(values?.fileSize ?? 0),
+                              values?.contentModificationDate ?? .distantPast))
+            }
+        }
+        var total: Int64 = 0
+        for file in files.sorted(by: { $0.modified > $1.modified }) {
+            total += file.size
+            if now.timeIntervalSince(file.modified) > maxAge || total > maxBytes {
+                try? manager.removeItem(at: file.url)
+                total -= file.size
+            }
+        }
+    }
+
+    private func pruneIfDue() {
+        let now = Date()
+        if let lastPrune, now.timeIntervalSince(lastPrune) < 86_400 { return }
+        lastPrune = now
+        prune(now: now)
     }
 
     func replaceRecommendation(trackID: Int, with replacement: Track, playlistID: Int, scope: String) throws {

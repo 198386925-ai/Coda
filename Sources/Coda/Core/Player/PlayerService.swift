@@ -620,23 +620,39 @@ final class PlayerService: ObservableObject {
     ///   playing an ad-hoc selection (search results, a single track) omit it.
     func play(tracks: [Track], source: PlaySource, startAt track: Track? = nil,
               context: PlayContext? = nil) {
+        play(tracks: tracks, source: source,
+             startAtIndex: track.flatMap { start in tracks.firstIndex(where: { $0.id == start.id }) } ?? 0,
+             context: context)
+    }
+
+    /// Starts at an exact queue position, so tapping the second occurrence
+    /// of a repeated song plays from there, not from the first.
+    func play(tracks: [Track], source: PlaySource, startAtIndex index: Int,
+              context: PlayContext? = nil) {
         guard !tracks.isEmpty else { return }
-        RunLog.info(.playback, "播放列表 \(tracks.count) 首，从 \(PlaybackDiagnostics.name(track ?? tracks[0])) 开始")
+        let startIndex = min(max(0, index), tracks.count - 1)
+        RunLog.info(.playback, "播放列表 \(tracks.count) 首，从 \(PlaybackDiagnostics.name(tracks[startIndex])) 开始")
         tracks.forEach { PlatformCatalogStore.shared.restore($0) }
         if let context { recordRecent(context) }
         isFMMode = false
         queue = tracks
         self.source = source
         playNextList.removeAll()
-        let startTrack = track ?? tracks[0]
         if shuffleEnabled {
-            reshuffle(keeping: startTrack)
+            reshuffle(keeping: tracks[startIndex])
             currentIndex = 0
         } else {
-            currentIndex = tracks.firstIndex(where: { $0.id == startTrack.id }) ?? 0
+            currentIndex = startIndex
         }
         startPlaying(activeQueue[currentIndex])
         qishuiContinuation.reset()
+    }
+
+    /// A deleted/unsubscribed playlist leaves the recents list too, so it
+    /// cannot be reopened from history.
+    func forgetPlaylist(id: Int) {
+        recentContexts.removeAll { $0.kind == .playlist && $0.id == id }
+        persistState()
     }
 
     func playQishuiScene(_ scene: QishuiListeningScene) {

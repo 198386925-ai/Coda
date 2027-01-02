@@ -156,6 +156,7 @@ struct AggregateLibrarySections: View {
                                                  set: { if !$0 { renaming = nil } })) {
                 TextField("歌单名称", text: $renameText)
                 Button("保存") { if let entry = renaming { rename(entry) } }
+                    .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("取消", role: .cancel) {}
             }
             .confirmationDialog(removing.map { removalTitle($0) } ?? "",
@@ -352,21 +353,36 @@ struct AggregateLibrarySections: View {
                 renameText = entry.playlist.name
                 renaming = entry
             } label: { Label("重命名", systemImage: "pencil") }
+            .disabled(isOffline || removing != nil)
         }
         if canDelete(entry) {
             Button(role: .destructive) { removing = entry } label: {
                 Label("删除歌单", systemImage: "trash")
             }
+            .disabled(isOffline || renaming != nil)
         } else if canUnsubscribe(entry) {
             Button(role: .destructive) { removing = entry } label: {
                 Label("取消收藏", systemImage: "star.slash")
             }
+            .disabled(isOffline || renaming != nil)
         }
+        if isOffline, canRename(entry) || canDelete(entry) || canUnsubscribe(entry) {
+            Text("离线时不能重命名、删除或取消收藏")
+        }
+    }
+
+    private var isOffline: Bool {
+        let network = DownloadManager.shared.network
+        return network.isKnown && !network.connected
     }
 
     private func rename(_ entry: LibraryPlaylistEntry) {
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != entry.playlist.name else { return }
+        guard !isOffline else {
+            ToastCenter.shared.show(String(localized: "离线时不能重命名，联网后再试"))
+            return
+        }
         Task {
             do {
                 // The platform API updates the library list itself.
@@ -382,6 +398,10 @@ struct AggregateLibrarySections: View {
     }
 
     private func remove(_ entry: LibraryPlaylistEntry) {
+        guard !isOffline else {
+            ToastCenter.shared.show(String(localized: "离线时不能删除或取消收藏，联网后再试"))
+            return
+        }
         let deleting = isOwn(entry)
         Task {
             do {
@@ -392,6 +412,8 @@ struct AggregateLibrarySections: View {
                         try await MusicLibrary.subscribePlaylist(id: entry.playlist.id, subscribe: false)
                     }
                 }
+                await PlaylistSnapshotStore.shared.delete(id: entry.playlist.id)
+                PlayerService.shared.forgetPlaylist(id: entry.playlist.id)
                 ToastCenter.shared.show(deleting ? String(localized: "歌单已删除") : String(localized: "已取消收藏"))
                 await reloadLibrary(of: entry.provider)
             } catch is CancellationError {

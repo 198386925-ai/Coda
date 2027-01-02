@@ -329,7 +329,10 @@ final class PlatformCatalogStore {
         if let description = content.description, !description.isEmpty { detail.description = description }
         detail.tracks = mapped
         detail.trackIds = mapped.map { TrackIDRef(id: $0.id) }
-        detail.trackCount = mapped.count
+        // Keep the playlist's own count: if the plugin handed back fewer
+        // songs than the playlist holds, the page can say so instead of
+        // quietly presenting the short list as complete.
+        detail.trackCount = max(detail.trackCount, mapped.count)
         return .init(playlist: detail, privileges: nil)
     }
 

@@ -55,6 +55,8 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
     let reference: PlatformTrackReference
     /// 付费/VIP 标记（网易云：0 免费、1 VIP、4 付费单曲；QQ：0 免费、非 0 付费）
     let fee: Int
+    /// Added-to-playlist time (ms since 1970) where the platform reports it.
+    let addedAtMS: Int?
 
     /// 歌曲来源
     var source: ProviderSongSource { reference.source }
@@ -76,7 +78,7 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
     }
 
     init(id: Int, name: String, artists: String, album: String, coverURL: URL?, duration: TimeInterval,
-         reference: PlatformTrackReference, fee: Int = 0) {
+         reference: PlatformTrackReference, fee: Int = 0, addedAtMS: Int? = nil) {
         self.id = id
         self.name = name
         self.artists = artists
@@ -85,11 +87,12 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
         self.duration = duration
         self.reference = reference
         self.fee = fee
+        self.addedAtMS = addedAtMS
     }
 
     /// Builds the reference for `source` from the platform fields given;
     /// fields of other platforms are ignored.
-    init(id: Int, name: String, artists: String, album: String, coverURL: URL?, duration: TimeInterval, source: ProviderSongSource = .netease, qqMid: String? = nil, qqMediaMid: String? = nil, qqAlbumMID: String? = nil, qqArtistReferences: [ProviderArtist]? = nil, kugouHash: String? = nil, kugouAlbumAudioId: String? = nil, kugouMixSongID: String? = nil, kugouAlbumId: String? = nil, kugouQualityHashes: [String: String]? = nil, kugouCloud: KugouCloudReference? = nil, qishui: QishuiTrackReference? = nil, bodian: BodianTrackReference? = nil, fee: Int = 0) {
+    init(id: Int, name: String, artists: String, album: String, coverURL: URL?, duration: TimeInterval, source: ProviderSongSource = .netease, qqMid: String? = nil, qqMediaMid: String? = nil, qqAlbumMID: String? = nil, qqArtistReferences: [ProviderArtist]? = nil, kugouHash: String? = nil, kugouAlbumAudioId: String? = nil, kugouMixSongID: String? = nil, kugouAlbumId: String? = nil, kugouQualityHashes: [String: String]? = nil, kugouCloud: KugouCloudReference? = nil, qishui: QishuiTrackReference? = nil, bodian: BodianTrackReference? = nil, fee: Int = 0, addedAtMS: Int? = nil) {
         let reference: PlatformTrackReference = switch source {
         case .netease: .netease
         case .qq: .qq(.init(mid: qqMid, mediaMid: qqMediaMid, albumMID: qqAlbumMID, artists: qqArtistReferences))
@@ -100,7 +103,7 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
         default: .plugin(source, [:])
         }
         self.init(id: id, name: name, artists: artists, album: album, coverURL: coverURL, duration: duration,
-                  reference: reference, fee: fee)
+                  reference: reference, fee: fee, addedAtMS: addedAtMS)
     }
 
     init?(json: [String: Any]) {
@@ -125,16 +128,17 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
         duration = Double(ms) / 1000.0
         reference = .netease
         fee = json["fee"] as? Int ?? 0
+        addedAtMS = json["addedAt"] as? Int ?? json["addTime"] as? Int
     }
 
     /// The same song with another cover.
     func with(coverURL: URL?) -> ProviderSong {
         ProviderSong(id: id, name: name, artists: artists, album: album, coverURL: coverURL, duration: duration,
-                     reference: reference, fee: fee)
+                     reference: reference, fee: fee, addedAtMS: addedAtMS)
     }
 
     // The flat keys older versions read and write.
-    private enum CodingKeys: String, CodingKey { case id, name, artists, album, coverURL, duration, source, qqMid, qqMediaMid, qqAlbumMID, qqArtistReferences, kugouHash, kugouAlbumAudioId, kugouMixSongID, kugouAlbumId, kugouQualityHashes, kugouCloud, qishui, bodian, pluginData, fee }
+    private enum CodingKeys: String, CodingKey { case id, name, artists, album, coverURL, duration, source, qqMid, qqMediaMid, qqAlbumMID, qqArtistReferences, kugouHash, kugouAlbumAudioId, kugouMixSongID, kugouAlbumId, kugouQualityHashes, kugouCloud, qishui, bodian, pluginData, fee, addedAt }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -158,7 +162,8 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
             kugouCloud: try c.decodeIfPresent(KugouCloudReference.self, forKey: .kugouCloud),
             qishui: try c.decodeIfPresent(QishuiTrackReference.self, forKey: .qishui),
             bodian: try c.decodeIfPresent(BodianTrackReference.self, forKey: .bodian),
-            fee: try c.decodeIfPresent(Int.self, forKey: .fee) ?? 0)
+            fee: try c.decodeIfPresent(Int.self, forKey: .fee) ?? 0,
+            addedAtMS: try c.decodeIfPresent(Int.self, forKey: .addedAt))
         if case .plugin(let source, _) = reference {
             self = with(reference: .plugin(source, try c.decodeIfPresent(PluginData.self, forKey: .pluginData) ?? [:]))
         }
@@ -167,7 +172,7 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
     /// The same song with another reference.
     func with(reference: PlatformTrackReference) -> ProviderSong {
         ProviderSong(id: id, name: name, artists: artists, album: album, coverURL: coverURL, duration: duration,
-                     reference: reference, fee: fee)
+                     reference: reference, fee: fee, addedAtMS: addedAtMS)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -198,6 +203,7 @@ struct ProviderSong: Identifiable, Hashable, Codable, Sendable {
         case .plugin(_, let data): if !data.isEmpty { try c.encode(data, forKey: .pluginData) }
         }
         try c.encode(fee, forKey: .fee)
+        try c.encodeIfPresent(addedAtMS, forKey: .addedAt)
     }
 }
 

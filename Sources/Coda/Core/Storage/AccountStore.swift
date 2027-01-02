@@ -345,6 +345,11 @@ final class AccountStore: ObservableObject {
             ToastCenter.shared.show(String(localized: "登录后即可收藏歌曲"))
             return
         }
+        let network = DownloadManager.shared.network
+        guard !(network.isKnown && !network.connected) else {
+            ToastCenter.shared.show(String(localized: "离线时不能收藏，联网后再试"))
+            return
+        }
         let serialize = provider == .qishui || provider == .qq || provider == .bodian
         let session = sessionRevision
         if serialize {

@@ -55,6 +55,10 @@ struct Track: Codable, Hashable, Identifiable {
     let isCloud: Bool
     /// Some endpoints (cloudsearch, FM) embed the privilege in the track itself.
     let embeddedPrivilege: TrackPrivilege?
+    /// When the song was added to its playlist, where the platform reports it
+    /// (milliseconds since 1970). Most platforms do not; nil keeps the
+    /// playlist's own order instead of pretending it is an add time.
+    let addedAtMS: Int?
 
     /// The platform this song comes from.
     var provider: MusicProvider { platformSong.flatMap { MusicProvider(rawValue: $0.source.rawValue) } ?? .netease }
@@ -68,7 +72,7 @@ struct Track: Codable, Hashable, Identifiable {
         case al, album
         case dt, duration
         case alia, alias
-        case tns, fee, mv, no, cd, noCopyrightRcmd, pc, privilege
+        case tns, fee, mv, no, cd, noCopyrightRcmd, pc, privilege, addedAt
     }
 
     init(id: Int, song: ProviderSong, artists: [ArtistRef], album: AlbumRef) {
@@ -87,6 +91,7 @@ struct Track: Codable, Hashable, Identifiable {
         noCopyright = false
         isCloud = song.kugou?.cloud != nil
         embeddedPrivilege = nil
+        addedAtMS = song.addedAtMS
     }
 
     init(from decoder: Decoder) throws {
@@ -113,6 +118,7 @@ struct Track: Codable, Hashable, Identifiable {
             && (try? c.decodeNil(forKey: .noCopyrightRcmd)) == false
         isCloud = c.contains(.pc) && (try? c.decodeNil(forKey: .pc)) == false
         embeddedPrivilege = try? c.decode(TrackPrivilege.self, forKey: .privilege)
+        addedAtMS = try? c.decode(Int.self, forKey: .addedAt)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -132,6 +138,7 @@ struct Track: Codable, Hashable, Identifiable {
         if isCloud { try c.encode([String: String](), forKey: .pc) }
         if noCopyright { try c.encode([String: String](), forKey: .noCopyrightRcmd) }
         try c.encodeIfPresent(embeddedPrivilege, forKey: .privilege)
+        try c.encodeIfPresent(addedAtMS, forKey: .addedAt)
     }
 }
 
@@ -233,5 +240,44 @@ extension Track {
         let album = AlbumRef(id: song.album.isEmpty ? 0 : PlatformCatalogStore.identifier(provider: .kugou, kind: "album", value: value),
                              name: song.album, picUrl: song.coverURL?.absoluteString)
         return (artists, album)
+    }
+}
+
+extension Track {
+    /// Everything an in-playlist search may match: title, artists, album,
+    /// aliases and translated names, plus the pinyin of each (full and
+    /// initials), folded for case and diacritics. Built once per track list,
+    /// never per keystroke over the whole list.
+    var searchHaystack: String {
+        var parts = [name, artistNames, album.name] + alias + transNames
+        parts += artists.map(\.name)
+        let text = parts.filter { !$0.isEmpty }.joined(separator: " ")
+        return Self.folded(text) + " " + Self.pinyin(text)
+    }
+
+    /// Every whitespace-separated word of the query must appear somewhere in
+    /// the haystack, so "ai ni" and "周杰伦 夜曲" both narrow instead of failing.
+    static func matches(haystack: String, query: String) -> Bool {
+        let tokens = folded(query).split(whereSeparator: { $0.isWhitespace })
+        guard !tokens.isEmpty else { return true }
+        return tokens.allSatisfy { haystack.contains($0) }
+    }
+
+    static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
+    }
+
+    /// "来不及爱你" -> "lai bu ji ai ni lbjay" (spaced syllables, joined, initials).
+    static func pinyin(_ text: String) -> String {
+        let mutable = NSMutableString(string: text)
+        guard CFStringTransform(mutable, nil, kCFStringTransformToLatin, false) else { return "" }
+        CFStringTransform(mutable, nil, kCFStringTransformStripDiacritics, false)
+        let syllables = (mutable as String).lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+        guard !syllables.isEmpty else { return "" }
+        let initials = syllables.compactMap(\.first).map(String.init).joined()
+        return syllables.joined(separator: " ") + " " + syllables.joined() + " " + initials
     }
 }

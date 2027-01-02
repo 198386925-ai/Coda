@@ -393,17 +393,20 @@ private struct DownloadTaskRow: View {
 struct TrackDownloadActions: View {
     let track: Track
     var showsIcons = false
+    /// Removing a download asks first, like the row's own button does.
+    var onRemoveDownloadRequest: (() -> Void)? = nil
     @ObservedObject private var downloads = DownloadManager.shared
 
     private var job: DownloadJob? { downloads.jobsByTrackID[track.id] }
 
-    var body: some View {
-        if track.platformSong?.kugou?.cloud == nil { downloadBody }
-    }
+    var body: some View { downloadBody }
 
     @ViewBuilder private var downloadBody: some View {
         if let job, job.status == .complete {
-            Button(role: .destructive) { Task { await downloads.deleteLocalAudio(trackID: track.id) } } label: {
+            Button(role: .destructive) {
+                if let onRemoveDownloadRequest { onRemoveDownloadRequest() }
+                else { Task { await downloads.deleteLocalAudio(trackID: track.id) } }
+            } label: {
                 actionLabel("移除下载", systemImage: "trash")
             }
         } else if let job, [.queued, .resolving, .downloading, .verifying, .waitingNetwork].contains(job.status) {
@@ -440,6 +443,9 @@ struct DownloadCollectionButton: View {
     let owner: String
     let name: String
     var enabled = true
+    /// Why downloading everything is unavailable, shown instead of a
+    /// silently greyed-out item.
+    var disabledReason: String? = nil
     var compact = false
     var menuPresentation = false
     @ObservedObject private var downloads = DownloadManager.shared
@@ -466,6 +472,9 @@ struct DownloadCollectionButton: View {
     private var isActive: Bool { collectionJobs.contains { $0.status.isInProgress } }
     private var canResume: Bool { collectionJobs.contains { $0.status.canResume && $0.status != .waitingNetwork } }
     private var fraction: Double? {
+        // The menu item shows no ring; do not walk the whole playlist on
+        // every progress tick just to compute a number nobody sees.
+        guard !menuPresentation else { return nil }
         let ids = Set(tracks.map(\.id))
         guard !ids.isEmpty else { return nil }
         let jobs = Dictionary(collectionJobs.map { ($0.track.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -482,9 +491,7 @@ struct DownloadCollectionButton: View {
         return String(localized: "下载全部")
     }
 
-    var body: some View {
-        if !tracks.contains(where: { $0.platformSong?.kugou?.cloud != nil }) { downloadBody }
-    }
+    var body: some View { downloadBody }
 
     /// A fresh download, where a tier can be chosen; stop, resume and remove stay plain actions.
     private var offersQualityChoice: Bool {
@@ -493,7 +500,13 @@ struct DownloadCollectionButton: View {
 
     @ViewBuilder private var downloadBody: some View {
         Group {
-            if menuPresentation && offersQualityChoice {
+            if menuPresentation, !enabled, let disabledReason, !isActive, !canResume {
+                Button {} label: {
+                    Label("下载全部（\(disabledReason)）", systemImage: "arrow.down.circle")
+                }
+                .disabled(true)
+                .accessibilityIdentifier("collection-download-\(owner)")
+            } else if menuPresentation && offersQualityChoice {
                 DownloadQualityMenu(title: "下载全部") { activate(quality: $0) }
                     .accessibilityIdentifier("collection-download-\(owner)")
             } else {

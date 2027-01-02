@@ -32,9 +32,12 @@ actor ImageCache {
         var preview: PlatformImage?
     }
     private var inflight: [String: Request] = [:]
+    /// Dead links: URL -> when the fetch last failed. Scrolling back to a
+    /// broken cover shows the placeholder instead of refetching it.
+    private var failures: [String: Date] = [:]
 
     init(directory: URL = CodaPaths.imageCache, session: URLSession = .shared,
-         lifetime: TimeInterval = 30 * 86_400, maximumDiskBytes: Int64 = 256 * 1_024 * 1_024,
+         lifetime: TimeInterval = 7 * 86_400, maximumDiskBytes: Int64 = 256 * 1_024 * 1_024,
          now: @escaping @Sendable () -> Date = { Date() },
          offlineArtwork: @escaping @Sendable (URL) async -> Data? = { await ImageCache.loadOfflineArtwork(for: $0) }) {
         self.directory = directory
@@ -106,11 +109,19 @@ actor ImageCache {
                 // fallback while fetching the actual requested CDN resource.
             }
             let stale = resident?.image ?? exact ?? offline ?? preview
+            if let failedAt = failures[key], now().timeIntervalSince(failedAt) < 86_400 {
+                return stale
+            }
             var request = URLRequest(url: sourceURL)
             if stale != nil { request.cachePolicy = .reloadIgnoringLocalCacheData }
             guard let (data, response) = try? await session.data(for: request),
                   (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                  let image = await Self.decoded(data, for: url) else { return stale }
+                  let image = await Self.decoded(data, for: url) else {
+                if failures.count > 2_000 { failures = [:] }
+                failures[key] = now()
+                return stale
+            }
+            failures[key] = nil
             if generation == requestGeneration {
                 write(data, to: fileURL)
                 store(image, url: url, fetchedAt: now(), generation: requestGeneration)
@@ -364,6 +375,7 @@ actor ImageCache {
     /// before the clear cannot refill either disk or memory caches afterwards.
     func clear() throws {
         generation += 1
+        failures = [:]
         diskBytes = 0
         diskKeys.withLock { $0 = [] }
         memory.removeAllObjects()
@@ -460,6 +472,11 @@ struct CachedAsyncImage<Placeholder: View>: View {
                 imageState = CachedImageState(url: url, image: memoryHit)
             }
             guard memoryHit == nil else { return }
+            // Rows flown past in a fast scroll are cancelled before this
+            // elapses, so their covers never compete for bandwidth with
+            // the ones the user actually stops on.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
             let cached = await ImageCache.shared.image(for: url) { preview in
                 guard !Task.isCancelled else { return }
                 imageState.finish(preview, for: url)

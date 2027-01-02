@@ -271,7 +271,16 @@ struct PlaylistDetailHero<Actions: View>: View {
     var bottomPadding: CGFloat = Theme.Spacing.small
     @ViewBuilder var actions: () -> Actions
 
-    @State private var availableWidth: CGFloat = 320
+    @State private var availableWidth: CGFloat = {
+        #if os(iOS)
+        // The real width from the first frame, so the cover does not jump
+        // when the geometry reader first reports.
+        return UIScreen.main.bounds.width
+        #else
+        return 320
+        #endif
+    }()
+    @State private var showFullTitle = false
     @ScaledMetric(relativeTo: .title2) private var titleLineHeight: CGFloat = 26
     @ScaledMetric(relativeTo: .title3) private var subtitleLineHeight: CGFloat = 24
     @ScaledMetric(relativeTo: .subheadline) private var metadataLineHeight: CGFloat = 18
@@ -304,11 +313,23 @@ struct PlaylistDetailHero<Actions: View>: View {
                     SkeletonView(cornerRadius: 4)
                         .frame(width: min(availableWidth - 48, 220), height: titleLineHeight)
                 } else {
-                    Text(title)
-                        .font(Theme.Typography.detailTitle)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .accessibilityAddTraits(.isHeader)
+                    // Marked as the page's main title so the navigation bar
+                    // takes over with the playlist name once this scrolls
+                    // away; tapping shows a truncated long name in full.
+                    Button { showFullTitle = true } label: {
+                        Text(title)
+                            .font(Theme.Typography.detailTitle)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHint("点按查看完整名称")
+                    .appMainTitle()
+                    .alert(title, isPresented: $showFullTitle) {
+                        Button("知道了", role: .cancel) {}
+                    }
                 }
             }
             .padding(.top, Theme.Spacing.page)

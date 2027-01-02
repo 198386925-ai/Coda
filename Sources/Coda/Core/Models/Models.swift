@@ -136,7 +136,7 @@ struct TrackIDRef: Codable, Hashable {
 struct PlaylistDetail: Codable, Hashable {
     let id: Int
     var name: String
-    let coverImgUrl: String?
+    var coverImgUrl: String?
     let creator: PlaylistCreator?
     var description: String?
     var trackCount: Int
@@ -344,7 +344,7 @@ struct ArtistSummary: Decodable, Hashable, Identifiable {
 struct ToplistItem: Decodable, Hashable, Identifiable {
     let id: Int
     let name: String
-    let coverImgUrl: String?
+    var coverImgUrl: String?
     let updateFrequency: String?
     let tracks: [ToplistTrackPreview]
     let playCount: Int
@@ -650,9 +650,12 @@ extension String {
         if let marked = URL(string: self), marked.isLikedPlaylistCover {
             return marked.removingLikedPlaylistCoverMarker.absoluteString.resizedImageURL(size)?.markedAsLikedPlaylistCover
         }
-        guard size > 0, var components = URLComponents(string: self) else { return nil }
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        guard size > 0, !trimmed.isEmpty, var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let rawHost = components.host, !rawHost.isEmpty else { return nil }
         if components.scheme == "http" { components.scheme = "https" }
-        let host = components.host?.lowercased() ?? ""
+        let host = rawHost.lowercased()
         if host == "kugou.com" || host.hasSuffix(".kugou.com") {
             var segments = components.path.components(separatedBy: "/")
             if segments.count > 3, ["stdmusic", "softhead", "custom"].contains(segments[1]), Int(segments[2]) != nil {
@@ -660,6 +663,9 @@ extension String {
                 components.path = segments.joined(separator: "/")
             }
             components.path = components.path.replacingOccurrences(of: "{size}", with: String(size))
+            // KuGou sizes live in the path; NetEase's `param=` only breaks it.
+            components.fragment = "coda-image-pixels=\(size)"
+            return components.url
         } else if Self.isQQImageHost(host), components.path.range(of: Self.qqPhotoPattern, options: .regularExpression) != nil {
             // The original T00xM000 resource is often 1–2 MB; the CDN only
             // serves fixed R tiers (others 404), so ask for the smallest
@@ -686,6 +692,13 @@ extension String {
                                           with: "~c5_\(size)x\(size)",
                                           options: .regularExpression)
             }
+            components.fragment = "coda-image-pixels=\(size)"
+            return components.url
+        }
+        // Only NetEase's CDN understands `param=`; appending it to another
+        // platform's signed or templated cover URL makes a dead link.
+        guard host == "music.126.net" || host.hasSuffix(".music.126.net")
+                || host == "126.net" || host.hasSuffix(".126.net") else {
             components.fragment = "coda-image-pixels=\(size)"
             return components.url
         }
@@ -727,8 +740,7 @@ extension URL {
 
     var localImagePixelLimit: Int? {
         let prefix = "coda-image-pixels="
-        guard String.isByteDanceImageHost(host?.lowercased() ?? ""),
-              let token = localFragmentTokens.first(where: { $0.hasPrefix(prefix) }),
+        guard let token = localFragmentTokens.first(where: { $0.hasPrefix(prefix) }),
               let limit = Int(token.dropFirst(prefix.count)), limit > 0 else { return nil }
         return limit
     }

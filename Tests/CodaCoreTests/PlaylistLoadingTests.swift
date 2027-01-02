@@ -544,4 +544,48 @@ import Testing
         let saved = await store.load(id: 1, scope: "a")
         #expect(saved?.detail.tracks.map(\.id) == [3, 2] && saved?.isComplete == true)
     }
+
+    @Test func deletedPlaylistSnapshotIsRemovedFromEveryScope() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PlaylistSnapshotStore(directory: root)
+        let data = try response(ids: [1, 2], loaded: [1, 2])
+        for scope in ["a", "b"] {
+            let model = PlaylistContent(playlistID: 1, snapshots: store,
+                                        accountScope: { scope }, detailLoader: { _ in data })
+            await model.load()
+            #expect(await store.load(id: 1, scope: scope) != nil)
+        }
+        await store.delete(id: 1)
+        #expect(await store.load(id: 1, scope: "a") == nil)
+        #expect(await store.load(id: 1, scope: "b") == nil)
+    }
+
+    @Test func pruneDropsOldSnapshots() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PlaylistSnapshotStore(directory: root)
+        let data = try response(ids: [1], loaded: [1])
+        let model = PlaylistContent(playlistID: 1, snapshots: store,
+                                    accountScope: { "a" }, detailLoader: { _ in data })
+        await model.load()
+        #expect(await store.load(id: 1, scope: "a") != nil)
+        await store.prune(maxAge: 0, now: Date().addingTimeInterval(10))
+        #expect(await store.load(id: 1, scope: "a") == nil)
+    }
+
+    @Test func deletedSongDoesNotReturnOnRefresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PlaylistSnapshotStore(directory: root)
+        // The server still returns the deleted song (not yet synced).
+        let data = try response(ids: [1, 2], loaded: [1, 2])
+        let model = PlaylistContent(playlistID: 1, snapshots: store,
+                                    accountScope: { "a" }, detailLoader: { _ in data })
+        await model.load()
+        await model.remove(data.playlist.tracks[0])
+        #expect(model.tracks.map(\.id) == [2])
+        await model.load()
+        #expect(model.tracks.map(\.id) == [2])
+    }
 }

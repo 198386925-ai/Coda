@@ -45,7 +45,8 @@ enum PluginModels {
             id: Int(id) ?? 0, name: object["title"]?.string ?? object["name"]?.string ?? "",
             artists: artists.map(\.name).joined(separator: " / "), album: albumName,
             coverURL: url(object["coverUrl"]), duration: (object["durationMs"]?.double ?? 0) / 1000,
-            reference: .plugin(provider, data), fee: fee)
+            reference: .plugin(provider, data), fee: fee,
+            addedAtMS: object["addedAt"]?.int ?? object["addTime"]?.int)
     }
 
     static func songs(_ value: JSONValue?, provider: MusicProvider) -> [ProviderSong] {
@@ -143,6 +144,7 @@ enum PluginModels {
         ]
         object["artists"] = .array(song.artists.components(separatedBy: " / ").filter { !$0.isEmpty }.map { ["name": .string($0)] })
         if let cover = song.coverURL { object["coverUrl"] = .string(cover.absoluteString) }
+        if let addedAt = song.addedAtMS { object["addedAt"] = .number(Double(addedAt)) }
         object["data"] = .object(data(of: song))
         return .object(object)
     }

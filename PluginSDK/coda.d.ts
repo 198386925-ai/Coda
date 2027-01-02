@@ -85,6 +85,9 @@ export interface Song {
   coverUrl?: string;
   /** 1 when the song needs a membership. */
   fee?: number;
+  /** When the song was added to this playlist (ms since 1970), where the
+   * platform reports it. Enables true add-time sorting in playlist pages. */
+  addedAt?: number;
   /** Optional kind: `'cloud'` for cloud-drive entries so their Coda id stays separate from catalog songs. */
   kind?: 'song' | 'cloud';
   /** Anything the plugin needs later; stored with the song and handed back unchanged. */

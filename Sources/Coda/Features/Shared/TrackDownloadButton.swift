@@ -19,8 +19,7 @@ struct TrackDownloadButton: View {
     }
 
     private var showsControl: Bool {
-        track.platformSong?.kugou?.cloud == nil
-            && (isVisible || state.status != nil || state.isDownloaded || isSubmitting || confirmRemoval || isRemoving)
+        isVisible || state.status != nil || state.isDownloaded || isSubmitting || confirmRemoval || isRemoving
     }
 
     var body: some View {

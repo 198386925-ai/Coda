@@ -1376,6 +1376,9 @@ public struct IOSMainWindow: View {
         NavigationStack(path: binding(for: tab)) {
             content()
                 .appDestinations()
+                // The bottom search button belongs to the visible tab's
+                // playlist page; mounted-but-hidden tabs must not claim it.
+                .environment(\.playlistPageVisible, selectedTab == tab)
         }
         // The title bar goes too; `landscapeBackButton` stands in for its back button.
         .environment(\.phoneLandscapeChrome, isPhoneLandscape)
