@@ -428,7 +428,7 @@ struct TelegramProfilePage<Footer: View>: View {
                             .font(.system(size: 21 * diameter / 52, weight: .regular))
                             .foregroundStyle(item.disabled ? Color.secondary : item.color)
                             .frame(width: diameter, height: diameter)
-                            .compatGlass(interactive: true, in: Circle())
+                            .compatGlass(in: Circle())
                         Text(item.title)
                             .font(.system(size: shortcutLabelSize))
                             .foregroundStyle(.secondary)
@@ -439,7 +439,7 @@ struct TelegramProfilePage<Footer: View>: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .disabled(item.disabled)
                 .opacity(item.disabled ? 0.45 : 1)
                 .accessibilityLabel(item.title)
@@ -448,6 +448,8 @@ struct TelegramProfilePage<Footer: View>: View {
         }
         .frame(height: 86, alignment: .top)
         .padding(.horizontal, 20)
+        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.84),
+                   value: items.map(\.id))
     }
 }
 
@@ -458,7 +460,7 @@ struct TelegramRow: Identifiable {
     var disabled = false
     var disabledReason: String? = nil
     let action: () -> Void
-    var id: String { title }
+    var id: String { icon }
 }
 
 /// Never rest half-collapsed: settle on the avatar or on the locked bar.

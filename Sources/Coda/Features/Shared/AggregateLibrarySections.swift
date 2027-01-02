@@ -129,11 +129,15 @@ struct AggregateLibrarySections: View {
     @State private var creatingFor: MusicProvider?
     @State private var newPlaylistName = ""
     @State private var lastOpen: (id: String, at: Date)?
+    @State private var busyEntryID: String?
 
     private var inset: CGFloat { insetsHeaders ? Theme.Layout.contentInset : 0 }
 
     var body: some View {
         if mode.providers.isEmpty {
+            if collections.albums.isEmpty, !collections.failures.isEmpty {
+                albumFailureRow
+            }
             // No signed-in account: local collections (and a guest note)
             // still show instead of the whole section vanishing.
             if !mode.guestProviders.isEmpty {
@@ -146,7 +150,18 @@ struct AggregateLibrarySections: View {
         } else {
             playlistSection
             if !collections.albums.isEmpty { albumSection }
+            else if !collections.failures.isEmpty { albumFailureRow }
         }
+    }
+
+    private var albumFailureRow: some View {
+        HStack(spacing: Theme.Spacing.small) {
+            Text(String(localized: "收藏的专辑加载失败")).foregroundStyle(.secondary)
+            Button("重试") { Task { await collections.refresh(force: true) } }
+                .frame(minHeight: 44)
+        }
+        .font(Theme.Typography.secondary)
+        .padding(.horizontal, inset)
     }
 
     // MARK: - Playlists
@@ -156,6 +171,7 @@ struct AggregateLibrarySections: View {
         return VStack(alignment: .leading, spacing: sectionSpacing) {
             controls(count: entries.count)
                 .padding(.horizontal, inset)
+            if layout == .merged { failures }
             Group {
                 if layout == .byPlatform {
                     platformShelves(entries)
@@ -194,8 +210,6 @@ struct AggregateLibrarySections: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, inset)
             }
-            // Each platform's shelf says its own failure.
-            if layout == .merged { failures }
         }
         .accessibilityElement(children: .contain)
         .alert("新建歌单", isPresented: Binding(get: { creatingFor != nil },
@@ -218,7 +232,7 @@ struct AggregateLibrarySections: View {
     /// One big card per platform, rows inside it split by hairlines.
     /// Cover 36, row 48.
     private func playlistRows(_ entries: [LibraryPlaylistEntry]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+        LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
             ForEach(mode.providers.filter { p in entries.contains { $0.provider == p } }) { provider in
                 VStack(alignment: .leading, spacing: sectionSpacing) {
                     if layout == .merged {
@@ -235,10 +249,10 @@ struct AggregateLibrarySections: View {
     }
 
     private func platformCard(_ entries: [LibraryPlaylistEntry]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 if index > 0 {
-                    Divider().padding(.leading, 60)
+                    Divider().padding(.leading, 64)
                 }
                 Button { open(entry) } label: {
                     HStack(spacing: Theme.Spacing.component) {
@@ -250,11 +264,14 @@ struct AggregateLibrarySections: View {
                                     .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)
                             )
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.playlist.name)
+                            Text(entry.playlist.name.trimmingCharacters(in: .whitespaces).isEmpty
+                                 ? String(localized: "未命名歌单") : entry.playlist.name)
                                 .font(Theme.Typography.cardTitle)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                            Text(String(localized: "\(entry.playlist.trackCount) 首"))
+                            Text(entry.playlist.trackCount > 0
+                                 ? "\(isLiked(entry) ? String(localized: "我喜欢") : isOwn(entry) ? String(localized: "自建") : String(localized: "收藏")) · \(String(localized: "\(entry.playlist.trackCount) 首"))"
+                                 : String(localized: "歌单"))
                                 .font(Theme.Typography.secondary)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -272,6 +289,10 @@ struct AggregateLibrarySections: View {
                 // Plain style: the row must not scale inside its card
                 // (the divider stayed put) or delay the push.
                 .buttonStyle(.plain)
+                .accessibilityLabel("\(entry.playlist.name)，\(entry.provider.name)，\(entry.playlist.trackCount) 首")
+                .accessibilityAction(named: Text("播放")) {
+                    CoverFlowPlayback.shared.play(.playlist(entry.playlist.id, name: entry.playlist.name))
+                }
                 .contextMenu { playlistMenu(entry) }
             }
         }
@@ -284,7 +305,11 @@ struct AggregateLibrarySections: View {
     /// One shelf per signed-in platform, keeping the user's order within each.
     private func platformShelves(_ entries: [LibraryPlaylistEntry]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-            ForEach(mode.providers) { provider in
+            ForEach(mode.providers.filter { provider in
+                entries.contains { $0.provider == provider }
+                    || mode.loadingProviders.contains(provider)
+                    || mode.libraries[provider]?.error != nil
+            }) { provider in
                 platformShelf(provider, entries: entries.filter { $0.provider == provider })
             }
         }
@@ -342,7 +367,9 @@ struct AggregateLibrarySections: View {
             return mode.isCreated(entry.playlist, on: entry.provider) ? 1 : 2
         }
         let ranked = all.map { (entry: $0, rank: rank($0)) }
+        var seen = Set<String>()
         return (0...2).flatMap { value in ranked.filter { $0.rank == value }.map(\.entry) }
+            .filter { seen.insert($0.id).inserted }
     }
 
     private func likedID(of provider: MusicProvider) -> Int? {
@@ -397,18 +424,18 @@ struct AggregateLibrarySections: View {
                 renameText = entry.playlist.name
                 renaming = entry
             } label: { Label("重命名", systemImage: "pencil") }
-            .disabled(isOffline || removing != nil)
+            .disabled(isOffline || removing != nil || busyEntryID == entry.id)
         }
         if canDelete(entry) {
             Button(role: .destructive) { removing = entry } label: {
                 Label("删除歌单", systemImage: "trash")
             }
-            .disabled(isOffline || renaming != nil)
+            .disabled(isOffline || renaming != nil || busyEntryID == entry.id)
         } else if canUnsubscribe(entry) {
             Button(role: .destructive) { removing = entry } label: {
                 Label("取消收藏", systemImage: "star.slash")
             }
-            .disabled(isOffline || renaming != nil)
+            .disabled(isOffline || renaming != nil || busyEntryID == entry.id)
         }
         if isOffline, canRename(entry) || canDelete(entry) || canUnsubscribe(entry) {
             Text("离线时不能重命名、删除或取消收藏")
@@ -421,13 +448,17 @@ struct AggregateLibrarySections: View {
     }
 
     private func rename(_ entry: LibraryPlaylistEntry) {
+        guard busyEntryID == nil else { return }
+        busyEntryID = entry.id
         let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != entry.playlist.name else { return }
+        guard !name.isEmpty, name != entry.playlist.name else { busyEntryID = nil; return }
         guard !isOffline else {
+            busyEntryID = nil
             ToastCenter.shared.show(String(localized: "离线时不能重命名，联网后再试"))
             return
         }
         Task {
+            defer { busyEntryID = nil }
             do {
                 // The platform API updates the library list itself.
                 _ = try await MusicProviderContext.scope(entry.provider) {
@@ -442,12 +473,16 @@ struct AggregateLibrarySections: View {
     }
 
     private func remove(_ entry: LibraryPlaylistEntry) {
+        guard busyEntryID == nil else { return }
+        busyEntryID = entry.id
         guard !isOffline else {
+            busyEntryID = nil
             ToastCenter.shared.show(String(localized: "离线时不能删除或取消收藏，联网后再试"))
             return
         }
         let deleting = isOwn(entry)
         Task {
+            defer { busyEntryID = nil }
             do {
                 try await MusicProviderContext.scope(entry.provider) {
                     if deleting {
