@@ -1015,13 +1015,13 @@ struct PlayerTransportControls: View {
     var body: some View {
         if bigThree {
             HStack(spacing: 0) {
-                PlayerTransportButton(icon: "backward.fill", label: "上一首", size: 34 * glyphScale,
+                PlayerTransportButton(icon: "backward.fill", label: "上一首", size: 25,
                                       width: width / 3, height: height, disabled: player.isFMMode, action: player.previous)
                 PlayerPlayPauseButton(isPlaying: player.isPlaying, isLoading: player.showsPlaybackLoading,
-                                      size: 52 * glyphScale, width: width / 3, height: height,
+                                      size: 36, width: width / 3, height: height, weight: .bold,
                                       action: player.togglePlayPause)
                     .accessibilityIdentifier("iPadPlayPauseButton")
-                PlayerTransportButton(icon: "forward.fill", label: "下一首", size: 34 * glyphScale,
+                PlayerTransportButton(icon: "forward.fill", label: "下一首", size: 25,
                                       width: width / 3, height: height, action: player.next)
             }
         } else {
@@ -1099,6 +1099,7 @@ struct PlayerPlayPauseButton: View {
     let width: CGFloat
     var tint: Color = PlayerControlAppearance.tint
     var height: CGFloat = 64
+    var weight: Font.Weight = .semibold
     let action: () -> Void
 
     var body: some View {
@@ -1108,7 +1109,7 @@ struct PlayerPlayPauseButton: View {
                     ProgressView().tint(tint)
                 } else {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: size, weight: .semibold))
+                        .font(.system(size: size, weight: weight))
                         .modifier(PlayerSymbolTransition(symbol: isPlaying ? "pause.fill" : "play.fill"))
                 }
             }

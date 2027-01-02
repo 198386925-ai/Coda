@@ -6,7 +6,7 @@ import UIKit
 /// Numbers follow Telegram-iOS `PeerInfoHeaderNode` / `DynamicIslandBlurNode`;
 /// the liquid neck is a blur + alpha-threshold metaball instead of its Lottie mask.
 struct TelegramIslandAvatar: View {
-    static let diameter: CGFloat = 100
+    static let diameter: CGFloat = 120
 
     /// Top safe area inset on Dynamic Island phones in portrait, else nil.
     static var islandInset: CGFloat? {
@@ -38,7 +38,7 @@ struct TelegramIslandAvatar: View {
         let f = clamp(offset / 126)
         let tail = clamp((p - 0.75) / 0.25)
         let size = Self.diameter * (1 - 0.45 * f) * (1 - 0.5 * tail) * (1 + min(pull, 90) / 450)
-        let y = max(island.midY, inset + 72 - offset + 10 * f + pull * 0.6)
+        let y = max(island.midY, 135 - offset + 10 * f + pull * 0.6)
         let circle = CGRect(x: width / 2 - size / 2, y: y - size / 2, width: size, height: size)
         let fade = clamp(-0.25 + 1.55 * p)
         let merging = p > 0.03

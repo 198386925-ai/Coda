@@ -2,8 +2,9 @@
 import SwiftUI
 import UIKit
 
-/// Telegram-iOS profile screen: pinned collapsing header (island suck-in),
-/// pull down for the full-width cover, grouped rows below.
+/// Telegram-iOS profile screen. Scroll sequence: big cover first, scrolling
+/// up shrinks it into the centred round avatar, scrolling further sucks the
+/// avatar into the Dynamic Island and locks the name into the bar.
 struct TelegramProfilePage<Footer: View>: View {
     let entries: [LibraryAccountEntry]
     let rows: [[TelegramRow]]
@@ -12,27 +13,27 @@ struct TelegramProfilePage<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     @State private var scroll: CGFloat = 0
-    @State private var expanded = false
+    @State private var nameWidth: CGFloat = 0
 
     private var url: URL? { entries.first?.avatarURL.flatMap(URL.init(string:)) }
 
     private func clamp(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
+    private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 
     var body: some View {
         GeometryReader { outer in
             let inset = outer.safeAreaInsets.top
             let width = outer.size.width
-            let rest = expanded ? width : inset + 200
 
             ScrollView {
                 VStack(spacing: 0) {
-                    header(inset: inset, width: width, rest: rest)
-                        .frame(width: width, height: rest, alignment: .top)
+                    header(inset: inset, width: width)
+                        .frame(width: width, height: url == nil ? 300 : width, alignment: .top)
                         // Pinned to the top of the screen.
                         .offset(y: scroll)
                         .zIndex(1)
                     VStack(spacing: 24) {
-                        shortcutRow
+                        shortcutRow(width: width)
                         footer()
                         PlayerClearanceSpacer()
                     }
@@ -45,62 +46,55 @@ struct TelegramProfilePage<Footer: View>: View {
                 })
             }
             .coordinateSpace(name: "telegram")
-            .onPreferenceChange(TelegramScrollKey.self) { value in
-                scroll = value
-                if value < -40, !expanded, url != nil {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    setExpanded(true)
-                } else if value > 30, expanded {
-                    setExpanded(false)
-                }
-            }
+            .onPreferenceChange(TelegramScrollKey.self) { scroll = $0 }
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func setExpanded(_ value: Bool) {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { expanded = value }
-    }
-
-    private func header(inset: CGFloat, width: CGFloat, rest: CGFloat) -> some View {
+    private func header(inset: CGFloat, width: CGFloat) -> some View {
         let up = max(scroll, 0)
         let pull = max(-scroll, 0)
         let bar = inset + 44
-        let height = expanded ? max(bar, width - scroll) : max(bar, inset + 200 - up + pull)
-        let shrink = clamp((up - 80) / 46)
-        let nameY = expanded ? height - 46 : max(inset + 16, inset + 148 - up + pull * 0.6)
-        let subtitleY = expanded ? height - 21 : max(inset + 36, inset + 175 - up + pull * 0.6)
-        let align: Alignment = expanded ? .leading : .center
+        // Cover (full width square) shrinks to the round-avatar header.
+        let coverTravel = max(width - 300, 80)
+        let cover = url == nil ? 0 : clamp(1 - up / coverTravel)
+        let suck = max(up - coverTravel, 0)
+        let height = max(bar, (url == nil ? 300 : width) - up + pull)
+        let shrink = clamp((suck - 80) / 46)
+        // Round avatar: diameter 120, top 75 (centre 135), as measured.
+        let avatarSize = lerp(120, width, cover)
+        let avatarHeight = lerp(120, height, cover)
+        let avatarY = lerp(135, height / 2, cover)
+        let nameY = max(inset + 16, lerp(222, height - 46, cover) - suck)
+        let subtitleY = lerp(250, height - 21, cover) - suck
         let island = TelegramIslandAvatar.islandInset
-        let sucking = !expanded && up > 3 && island != nil
-        let size: CGFloat = 100 * (1 + min(pull, 90) / 450)
-        let fade = island == nil ? 1 - clamp(up / 60) : 1
+        let sucking = cover == 0 && suck > 3 && island != nil
+        let fade = island == nil ? 1 - clamp(suck / 60) : 1
+        // Name sits bottom-left on the cover, centred under the round avatar.
+        let nameX = lerp(width / 2, 16 + nameWidth / 2, cover)
 
         return ZStack(alignment: .top) {
             Color(.systemGroupedBackground)
                 .frame(height: height)
 
             if sucking, let island {
-                TelegramIslandAvatar(url: url, inset: island, offset: up, pull: 0,
+                TelegramIslandAvatar(url: url, inset: island, offset: suck, pull: 0,
                                      hostTop: 0, width: width) {}
             } else {
                 CachedAsyncImage(url: url) {
                     Image(systemName: "person.crop.circle.fill")
                         .resizable().scaledToFill().foregroundStyle(.secondary)
                 }
-                .frame(width: expanded ? width : size, height: expanded ? height : size)
+                .frame(width: avatarSize, height: avatarHeight)
                 .overlay {
                     LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, .black.opacity(0.6)],
                                    startPoint: .top, endPoint: .bottom)
-                        .opacity(expanded ? 1 : 0)
+                        .opacity(cover)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : size / 2, style: .circular))
-                .contentShape(Rectangle())
-                .onTapGesture { if url != nil { setExpanded(!expanded) } }
-                .position(x: width / 2,
-                          y: expanded ? height / 2 : inset + 72 - up + pull * 0.6)
+                .clipShape(RoundedRectangle(cornerRadius: lerp(60, 0, cover), style: .circular))
+                .position(x: width / 2, y: avatarY)
                 .frame(height: height)
                 .opacity(fade)
             }
@@ -113,52 +107,61 @@ struct TelegramProfilePage<Footer: View>: View {
                 }
             }
             .font(.system(size: 28, weight: .semibold))
-            .foregroundStyle(expanded ? Color.white : Color.primary)
+            .foregroundStyle(cover > 0.5 ? Color.white : Color.primary)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
-            .frame(width: width - (shrink > 0 && !expanded ? 150 : 32), alignment: align)
-            .scaleEffect(expanded ? 1 : 1 - shrink * (1 - 17 / 28))
-            .position(x: width / 2, y: nameY)
+            .background(GeometryReader { geo in
+                Color.clear.onAppear { nameWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { nameWidth = $0 }
+            })
+            .frame(width: width - (shrink > 0 ? 150 : 32))
+            .scaleEffect(1 - shrink * (1 - 17 / 28))
+            .position(x: shrink > 0 ? width / 2 : nameX, y: nameY)
 
             HStack(spacing: 6) {
-                ForEach(entries) { PlatformMark(provider: $0.provider, size: 15) }
-                Text(entries.isEmpty ? "Yowave" : entries.map(\.provider.name).joined(separator: " · "))
-                    .lineLimit(1)
+                ForEach(entries) { PlatformMark(provider: $0.provider, size: 18 - 3 * cover) }
+                if cover > 0 {
+                    Text(entries.isEmpty ? "Yowave" : entries.map(\.provider.name).joined(separator: " · "))
+                        .lineLimit(1)
+                        .opacity(cover)
+                }
             }
             .font(.system(size: 16))
-            .foregroundStyle(expanded ? Color.white.opacity(0.8) : Color.secondary)
-            .frame(width: width - 32, alignment: align)
-            .scaleEffect(expanded ? 1 : 1 - shrink * 0.19)
+            .foregroundStyle(cover > 0.5 ? Color.white.opacity(0.8) : Color.secondary)
+            .frame(width: width - 32, alignment: cover > 0.5 ? .leading : .center)
+            .scaleEffect(1 - shrink * 0.19)
+            .opacity(1 - shrink)
             .position(x: width / 2, y: subtitleY)
 
-            HStack {
-                Spacer()
-                Button(action: onSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 19, weight: .medium))
-                        .frame(width: 44, height: 44)
-                        .compatGlass(interactive: true, in: Circle())
-                }
-                .foregroundStyle(Theme.accent)
-                .accessibilityLabel("设置")
+            // Settings: diameter 52, centre 86 from the top, 16 from the right,
+            // where Telegram puts its edit button.
+            Button(action: onSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 22, weight: .medium))
+                    .frame(width: 52, height: 52)
+                    .compatGlass(interactive: true, in: Circle())
             }
-            .padding(.horizontal, 16)
-            .padding(.top, inset)
+            .foregroundStyle(Theme.accent)
+            .accessibilityLabel("设置")
+            .position(x: width - 16 - 26, y: 86)
         }
         .frame(width: width, height: height, alignment: .top)
     }
 
-    /// One row of round shortcut buttons with labels, like the page had
-    /// before the grouped rows: equal columns across the 16pt margins.
-    private var shortcutRow: some View {
-        HStack(alignment: .top, spacing: 0) {
-            ForEach(rows.flatMap { $0 }) { item in
+    /// One row of round shortcut buttons with labels: diameter 58,
+    /// 36pt side margins and 17pt spacing on a 430pt screen.
+    private func shortcutRow(width: CGFloat) -> some View {
+        let items = rows.flatMap { $0 }
+        let diameter = min(58, (width - 72 - 17 * CGFloat(items.count - 1)) / CGFloat(items.count))
+        let spacing = max(6, (width - 72 - diameter * CGFloat(items.count)) / CGFloat(max(items.count - 1, 1)))
+        return HStack(alignment: .top, spacing: spacing) {
+            ForEach(items) { item in
                 Button(action: item.action) {
                     VStack(spacing: 6) {
                         Image(systemName: item.icon)
-                            .font(.system(size: 21, weight: .regular))
+                            .font(.system(size: 24 * diameter / 58, weight: .regular))
                             .foregroundStyle(.primary)
-                            .frame(width: 52, height: 52)
+                            .frame(width: diameter, height: diameter)
                             .compatGlass(interactive: true, in: Circle())
                         Text(item.title)
                             .font(.system(size: 12))
@@ -166,7 +169,7 @@ struct TelegramProfilePage<Footer: View>: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(width: diameter)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -174,6 +177,7 @@ struct TelegramProfilePage<Footer: View>: View {
                 .opacity(item.disabled ? 0.4 : 1)
             }
         }
+        .padding(.horizontal, 20)
     }
 
 }

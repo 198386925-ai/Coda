@@ -300,15 +300,16 @@ struct NowPlayingView: View {
         let metrics = metrics ?? ControlMetrics(width: width)
         return VStack(spacing: 0) {
             controlLayer(animated: animated, offset: 180, showDelay: 0.025, hideDelay: 0.075) {
-                NowPlayingScrubber(showsRemainingTime: !fig2, rowHeight: fig2 ? 44 : metrics.progressHeight,
-                                   trackHeight: metrics.trackHeight, showsQualityControl: !fig2)
+                NowPlayingScrubber(showsRemainingTime: !fig2, rowHeight: fig2 ? 32 : metrics.progressHeight,
+                                   trackHeight: fig2 ? 4 : metrics.trackHeight, showsQualityControl: !fig2,
+                                   compact: fig2)
             }
-            Color.clear.frame(height: fig2 ? 10 : metrics.progressGap)
+            Color.clear.frame(height: fig2 ? 17 : metrics.progressGap)
             controlLayer(animated: animated, offset: 165, showDelay: 0.05, hideDelay: 0.05) {
-                PlayerTransportControls(width: width, height: fig2 ? 92 : metrics.transportHeight,
+                PlayerTransportControls(width: width, height: fig2 ? 64 : metrics.transportHeight,
                                         bigThree: fig2)
             }
-            Color.clear.frame(height: fig2 ? 20 : metrics.transportGap)
+            Color.clear.frame(height: fig2 ? 17 : metrics.transportGap)
             if !fig2 {
                 controlLayer(animated: animated, offset: 148, showDelay: 0.075, hideDelay: 0.025) {
                     volumeControl(rowHeight: metrics.volumeHeight, trackHeight: metrics.trackHeight)
@@ -316,7 +317,7 @@ struct NowPlayingView: View {
                 Color.clear.frame(height: metrics.utilityGap)
             }
             controlLayer(animated: animated, offset: 128, showDelay: 0.10, hideDelay: 0) {
-                utility().frame(height: fig2 ? 56 : metrics.utilityHeight)
+                utility().frame(height: fig2 ? 44 : metrics.utilityHeight)
             }
         }
         .frame(width: width)
@@ -514,7 +515,7 @@ struct NowPlayingView: View {
                 } else {
                     portraitUtilityBar(allowsArtwork: true)
                         .frame(width: portraitControlsWidth(availableWidth: width),
-                               height: ControlMetrics(width: portraitControlsWidth(availableWidth: width)).utilityHeight)
+                               height: 44)
                 }
             }
             .background {
@@ -795,27 +796,23 @@ struct NowPlayingView: View {
                 playlistTrack = nil
                 iPadPanel = .lyrics
             }
-            Spacer()
             ZStack {
-                Circle().fill(.white.opacity(0.08)).frame(width: 52, height: 52)
-                CurrentPlaybackDeviceButton(showsName: false, tint: .red, iconSize: 22,
-                                            controlWidth: 52, controlHeight: 52,
+                Circle().fill(.white.opacity(0.08)).frame(width: 44, height: 44)
+                CurrentPlaybackDeviceButton(showsName: false, tint: .red, iconSize: 17,
+                                            controlWidth: 44, controlHeight: 44,
                                             iconHorizontalOffset: 0)
             }
-            .frame(width: 52, height: 52)
-            Spacer()
+            .frame(maxWidth: .infinity)
             roundUtilityButton("speaker.wave.2.fill", label: "音量",
                                tint: showsVolumeSlider ? .red : .white) {
                 showsVolumeSlider.toggle()
             }
-            Spacer()
             roundUtilityButton("list.bullet", label: "待播清单",
                                tint: iPadPanel == .queue && playlistTrack == nil ? .red : .white) {
                 iPadPanel = iPadPanel == .queue && playlistTrack == nil ? .lyrics : .queue
                 playlistTrack = nil
             }
         }
-        .padding(.horizontal, 8)
         .overlay(alignment: .top) {
             if showsVolumeSlider {
                 volumeControl(rowHeight: 32)
@@ -831,13 +828,14 @@ struct NowPlayingView: View {
                                     action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 21, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 52, height: 52)
+                .frame(width: 44, height: 44)
                 .background(Circle().fill(.white.opacity(0.08)))
                 .contentShape(Circle())
         }
         .buttonStyle(.pressable)
+        .frame(maxWidth: .infinity)
         .accessibilityLabel(label)
     }
 
@@ -1037,7 +1035,7 @@ struct NowPlayingView: View {
                 } else {
                     portraitUtilityBar(allowsArtwork: false)
                         .frame(width: portraitControlsWidth(availableWidth: controlsWidth),
-                               height: metrics.utilityHeight)
+                               height: 44)
                 }
             }
             .background {
@@ -1921,6 +1919,8 @@ struct NowPlayingScrubber: View {
     var tint: Color = .white
     var showsQualityControl = true
     var alignsWithTrackSummary = false
+    /// Kumone scrubber metrics: 14pt track area, 5pt gap, 10.5pt labels.
+    var compact = false
     @EnvironmentObject private var player: PlayerService
     @ObservedObject private var clock = PlayerService.shared.clock
     @ObservedObject private var windowVisibility = MainWindowVisibility.shared
@@ -2028,7 +2028,7 @@ struct NowPlayingScrubber: View {
                 cancelScrubbing()
                 cancelledDuringGesture = false
             })
-            .frame(height: 24)
+            .frame(height: compact ? 14 : 24)
             // The dock title is centered 9.5pt above the summary's midpoint.
             .offset(y: alignsWithTrackSummary ? -(16 + 3) / 2 : 0)
 
@@ -2068,7 +2068,8 @@ struct NowPlayingScrubber: View {
                 Text(Formatters.duration(player.duration))
             }
         }
-        .font(Theme.Typography.caption.monospacedDigit())
+        .font(compact ? .system(size: 10.5).monospacedDigit()
+                      : Theme.Typography.caption.monospacedDigit())
         .foregroundStyle(tint.opacity(0.55))
     }
 
