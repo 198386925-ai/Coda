@@ -251,6 +251,11 @@ final class AggregateMode: ObservableObject {
                 }
                 libraries[provider]?.error = nil
                 success = true
+                // Keep the saved nickname/avatar fresh too, not only the
+                // playlists; refreshStatus de-dupes concurrent checks.
+                if let item = self.account(of: provider) {
+                    Task { await manager.refreshStatus(of: item) }
+                }
             }
         } catch is CancellationError { return }
         catch {

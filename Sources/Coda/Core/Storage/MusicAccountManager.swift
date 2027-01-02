@@ -68,7 +68,7 @@ final class MusicAccountManager: ObservableObject {
         let account = AccountStore.shared
         guard let id = currentID, let profile = account.profile else { return }
         let credentials = account.provider.platform.sessionCredentials
-        var item = MusicAccount(id: id, provider: account.provider, userID: String(id.dropFirst(account.provider.rawValue.count + 1)), nickname: profile.nickname, credentials: credentials)
+        var item = MusicAccount(id: id, provider: account.provider, userID: String(id.dropFirst(account.provider.rawValue.count + 1)), nickname: profile.nickname.isEmpty ? (accounts.first { $0.id == id }?.nickname ?? "") : profile.nickname, credentials: credentials)
         let existing = accounts.first { $0.id == id }
         item.membership = existing?.membership
         item.avatarURL = profile.avatarUrl.flatMap { $0.isEmpty ? nil : $0 } ?? existing?.avatarURL
@@ -124,7 +124,17 @@ final class MusicAccountManager: ObservableObject {
         }
         // Capture current credentials in the same write so a storage failure is atomic.
         let activeID = currentID
-        let imported = transfer.accounts.filter { $0.id != activeID }
+        // Importing fills empty fields from the saved account instead of
+        // wiping its avatar, nickname and membership snapshot.
+        let imported = transfer.accounts.filter { $0.id != activeID }.map { item -> MusicAccount in
+            var item = item
+            if let existing = accounts.first(where: { $0.id == item.id }) {
+                if item.nickname.isEmpty { item.nickname = existing.nickname }
+                item.avatarURL = item.avatarURL.flatMap { $0.isEmpty ? nil : $0 } ?? existing.avatarURL
+                item.membership = item.membership ?? existing.membership
+            }
+            return item
+        }
         let importedIDs = Set(imported.map(\.id))
         try persist(accounts.filter { !importedIDs.contains($0.id) } + imported)
         return imported.count
@@ -184,7 +194,7 @@ final class MusicAccountManager: ObservableObject {
         var next = accounts
         var changed = false
         if !profile.nickname.isEmpty, profile.nickname != next[index].nickname { next[index].nickname = profile.nickname; changed = true }
-        if let avatar = profile.avatarURL, avatar != next[index].avatarURL { next[index].avatarURL = avatar; changed = true }
+        if let avatar = profile.avatarURL, !avatar.trimmingCharacters(in: .whitespaces).isEmpty, avatar != next[index].avatarURL { next[index].avatarURL = avatar; changed = true }
         if changed { try? persist(next) }
     }
 
@@ -264,7 +274,11 @@ final class MusicAccountManager: ObservableObject {
         try rememberCurrent()
         guard !userID.isEmpty else { throw MusicProviderError.missingTrack }
         let id = "\(provider.rawValue):\(userID)"
-        let item = MusicAccount(id: id, provider: provider, userID: userID, nickname: nickname, credentials: credentials)
+        var item = MusicAccount(id: id, provider: provider, userID: userID,
+                                nickname: nickname.isEmpty ? (accounts.first { $0.id == id }?.nickname ?? "") : nickname,
+                                credentials: credentials)
+        item.membership = accounts.first { $0.id == id }?.membership
+        item.avatarURL = accounts.first { $0.id == id }?.avatarURL
         var next = accounts.filter { $0.id != id }; next.append(item)
         try persist(next)
         try platform.restoreSession(item)
@@ -357,7 +371,8 @@ final class MusicAccountManager: ObservableObject {
         var next = accounts
         if let index = next.firstIndex(where: { $0.id == item.id }) {
             item.membership = next[index].membership
-            item.avatarURL = item.avatarURL ?? next[index].avatarURL
+            if item.nickname.isEmpty { item.nickname = next[index].nickname }
+            item.avatarURL = item.avatarURL.flatMap { $0.isEmpty ? nil : $0 } ?? next[index].avatarURL
             next[index] = item
         } else {
             next.append(item)

@@ -7,6 +7,9 @@ struct LibraryView: View {
     @Environment(\.openDestination) private var openDestination
     @EnvironmentObject private var account: AccountStore
     @ObservedObject private var aggregate = AggregateMode.shared
+    /// Saved accounts feed the header's non-base faces; without observing
+    /// the manager their avatar/nickname updates never redraw the page.
+    @ObservedObject private var accounts = MusicAccountManager.shared
     @State private var showSettings = false
 
     var phoneLayout = PhonePageLayout()
@@ -46,6 +49,7 @@ struct LibraryView: View {
     }
 
     private func refresh(force: Bool) async {
+        await ImageCache.shared.forgetFailures()
         if account.provider.supports(.profileStatistics), account.authenticatedAccountID != nil {
             if isPhone { await account.refreshSublists(force: force) }
             return
@@ -58,18 +62,18 @@ struct LibraryView: View {
         let entries = LibraryAccountEntry.enabled
         return ProfileDetailPage(artworkBackdropURL: entries.first?.avatarURL, usesArtworkBackdrop: true) {
             VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                accountHeader
+                accountHeader(entries: entries)
                     .padding(.horizontal, phoneLayout.contentInset)
                     .padding(.top, 12)
-                if !aggregate.providers.isEmpty { AggregateLibrarySections() }
+                AggregateLibrarySections()
                 PlayerClearanceSpacer()
             }
         }
     }
 
-    private var accountHeader: some View {
+    private func accountHeader(entries: [LibraryAccountEntry]) -> some View {
         LibraryAccountHeader(
-            entries: LibraryAccountEntry.enabled,
+            entries: entries,
             hasCloud: aggregate.hasCloud,
             onLogin: { showLogin = true },
             onCloud: { openPhoneShortcut(.cloud) },
@@ -80,7 +84,19 @@ struct LibraryView: View {
     }
 
     private func openPhoneShortcut(_ destination: Destination, requiresLogin: Bool = true) {
-        if requiresLogin && !account.hasAuthCookie {
+        if destination == .cloud {
+            // Cloud belongs to whichever signed-in platform offers it, not
+            // only the base account; say why when none does.
+            if aggregate.hasCloud {
+                openDestination(destination)
+            } else if aggregate.providers.isEmpty {
+                showLogin = true
+            } else {
+                ToastCenter.shared.show(String(localized: "当前平台不支持云盘"))
+            }
+            return
+        }
+        if requiresLogin && !account.hasAuthCookie && aggregate.providers.isEmpty {
             showLogin = true
         } else {
             openDestination(destination)
@@ -94,9 +110,15 @@ struct LibraryView: View {
                 openPhoneShortcut(.collections, requiresLogin: false)
             })
         }
-        if account.provider.supports(.playRanking), isPhone {
+        if isPhone {
             extras.append(LibraryShortcut(title: String(localized: "播放排行"), icon: "chart.bar") {
-                openPhoneShortcut(.playRanking)
+                if aggregate.providers.contains(where: { $0.supports(.playRanking) }) {
+                    openPhoneShortcut(.playRanking)
+                } else if aggregate.providers.isEmpty {
+                    showLogin = true
+                } else {
+                    ToastCenter.shared.show(String(localized: "当前平台不支持播放排行"))
+                }
             })
         }
         extras.append(LibraryShortcut(title: String(localized: "听歌报告"), icon: "chart.pie") {
@@ -110,7 +132,10 @@ struct LibraryView: View {
         let colors: [String: Color] = ["star": .orange, "chart.bar": .pink, "chart.pie": .purple]
         let main = [
             TelegramRow(title: String(localized: "云盘"), icon: "icloud", color: .blue,
-                        disabled: !aggregate.hasCloud) { openPhoneShortcut(.cloud) },
+                        disabled: false,
+                        disabledReason: aggregate.hasCloud ? nil : String(localized: "当前平台不支持云盘")) {
+                openPhoneShortcut(.cloud)
+            },
             TelegramRow(title: String(localized: "最近播放"), icon: "clock", color: .red) {
                 openPhoneShortcut(.recents, requiresLogin: false)
             },
@@ -122,10 +147,14 @@ struct LibraryView: View {
             TelegramRow(title: $0.title, icon: $0.icon, color: colors[$0.icon] ?? .gray, action: $0.action)
         }
         return TelegramProfilePage(entries: LibraryAccountEntry.enabled,
+                                   guestPlatformNames: aggregate.guestProviders
+                                       .filter { aggregate.isEnabled($0) }.map(\.name).sorted(),
                                    rows: [main, extras],
                                    onSettings: { showSettings = true },
                                    onLogin: { showLogin = true }) {
-            if !aggregate.providers.isEmpty { AggregateLibrarySections(insetsHeaders: false) }
+            // Local collections and guest platforms still show with no
+            // signed-in account; the sections hide their own empty parts.
+            AggregateLibrarySections(insetsHeaders: false)
         }
     }
     #endif

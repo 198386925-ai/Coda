@@ -109,7 +109,7 @@ actor ImageCache {
                 // fallback while fetching the actual requested CDN resource.
             }
             let stale = resident?.image ?? exact ?? offline ?? preview
-            if let failedAt = failures[key], now().timeIntervalSince(failedAt) < 86_400 {
+            if let failedAt = failures[key], now().timeIntervalSince(failedAt) < 3_600 {
                 return stale
             }
             var request = URLRequest(url: sourceURL)
@@ -371,6 +371,26 @@ actor ImageCache {
         return CacheUsage(bytes: bytes)
     }
 
+    /// Drops one image (memory, disk, failure record): signing out must not
+    /// leave the account's avatar cached for the next account to inherit.
+    func evict(_ urls: [URL]) {
+        for url in urls {
+            memory.removeObject(forKey: url.absoluteString as NSString)
+            failures[url.absoluteString] = nil
+            let key = Self.cacheKey(for: url.imageSourceURL)
+            let file = directory.appendingPathComponent(key)
+            if let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+                try? FileManager.default.removeItem(at: file)
+                if let diskBytes { self.diskBytes = max(0, diskBytes - Int64(size)) }
+                diskKeys.withLock { _ = $0?.remove(key) }
+            }
+        }
+    }
+
+    /// A pull-to-refresh retries dead links instead of serving the
+    /// failure record until it expires.
+    func forgetFailures() { failures = [:] }
+
     /// Existing views may finish loading their image, but requests started
     /// before the clear cannot refill either disk or memory caches afterwards.
     func clear() throws {
@@ -428,14 +448,18 @@ struct CachedImageState {
 struct CachedAsyncImage<Placeholder: View>: View {
     let url: URL?
     var animated: Bool = true
+    /// Fixed first-screen images (the profile avatar) skip the scroll
+    /// debounce instead of flashing their placeholder on every entry.
+    var immediate: Bool = false
     @ViewBuilder var placeholder: () -> Placeholder
 
     @State private var imageState: CachedImageState
 
-    init(url: URL?, animated: Bool = true,
+    init(url: URL?, animated: Bool = true, immediate: Bool = false,
          @ViewBuilder placeholder: @escaping () -> Placeholder) {
         self.url = url
         self.animated = animated
+        self.immediate = immediate
         self.placeholder = placeholder
         // Seed from the in-memory cache so a re-created view (e.g. the iOS 26
         // tab-bar accessory rebuilt on a tab switch, #46) shows already-decoded
@@ -475,7 +499,7 @@ struct CachedAsyncImage<Placeholder: View>: View {
             // Rows flown past in a fast scroll are cancelled before this
             // elapses, so their covers never compete for bandwidth with
             // the ones the user actually stops on.
-            try? await Task.sleep(for: .milliseconds(120))
+            if !immediate { try? await Task.sleep(for: .milliseconds(120)) }
             guard !Task.isCancelled else { return }
             let cached = await ImageCache.shared.image(for: url) { preview in
                 guard !Task.isCancelled else { return }

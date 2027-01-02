@@ -259,7 +259,10 @@ struct DestinationsModifier: ViewModifier {
         case .settings(let page):
             SettingsPageView(page: page)
         case .playlist(let id):
-            PlaylistDetailView(playlistID: id, isLikedList: id == account.likedSongsPlaylist?.id)
+            PlaylistDetailView(playlistID: id, isLikedList: id == account.likedSongsPlaylist?.id
+                || AggregateMode.shared.providers.contains { provider in
+                    AggregateMode.shared.playlists(of: provider).contains { $0.id == id && $0.isLikedSongsList }
+                })
         case .radarPlaylist(let id):
             PlaylistDetailView(playlistID: id, recommendationContext: .radar)
         case .album(let id):

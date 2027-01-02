@@ -128,12 +128,25 @@ struct AggregateLibrarySections: View {
     @State private var removing: LibraryPlaylistEntry?
     @State private var creatingFor: MusicProvider?
     @State private var newPlaylistName = ""
+    @State private var lastOpen: (id: String, at: Date)?
 
     private var inset: CGFloat { insetsHeaders ? Theme.Layout.contentInset : 0 }
 
     var body: some View {
-        playlistSection
-        if !collections.albums.isEmpty { albumSection }
+        if mode.providers.isEmpty {
+            // No signed-in account: local collections (and a guest note)
+            // still show instead of the whole section vanishing.
+            if !mode.guestProviders.isEmpty {
+                Text(String(localized: "游客浏览"))
+                    .font(Theme.Typography.secondary)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, inset)
+            }
+            if !collections.albums.isEmpty { albumSection }
+        } else {
+            playlistSection
+            if !collections.albums.isEmpty { albumSection }
+        }
     }
 
     // MARK: - Playlists
@@ -170,6 +183,17 @@ struct AggregateLibrarySections: View {
                 Text(isOwn(entry) ? "「\(entry.playlist.name)」将从\(entry.provider.name)账号中删除。"
                                   : "「\(entry.playlist.name)」将从\(entry.provider.name)的收藏中移除。")
             }
+            // A platform still loading says so, instead of its lists
+            // suddenly inserting when they arrive.
+            if layout == .merged, !entries.isEmpty, !mode.loadingProviders.isEmpty {
+                HStack(spacing: Theme.Spacing.small) {
+                    ProgressView().controlSize(.small)
+                    Text(mode.loadingProviders.map(\.name).joined(separator: "、"))
+                }
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, inset)
+            }
             // Each platform's shelf says its own failure.
             if layout == .merged { failures }
         }
@@ -178,6 +202,7 @@ struct AggregateLibrarySections: View {
                                              set: { if !$0 { creatingFor = nil } })) {
             TextField("歌单名称", text: $newPlaylistName)
             Button("创建") { if let provider = creatingFor { createPlaylist(on: provider) } }
+                .disabled(newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("取消", role: .cancel) { newPlaylistName = "" }
         } message: {
             Text(creatingFor?.name ?? "")
@@ -195,7 +220,15 @@ struct AggregateLibrarySections: View {
     private func playlistRows(_ entries: [LibraryPlaylistEntry]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.section) {
             ForEach(mode.providers.filter { p in entries.contains { $0.provider == p } }) { provider in
-                platformCard(entries.filter { $0.provider == provider })
+                VStack(alignment: .leading, spacing: sectionSpacing) {
+                    if layout == .merged {
+                        PlatformSectionHeader(provider: provider,
+                                              count: entries.filter { $0.provider == provider }.count) {
+                            openDestination(.platformPlaylists(provider))
+                        }
+                    }
+                    platformCard(entries.filter { $0.provider == provider })
+                }
             }
         }
         .padding(.horizontal, inset)
@@ -207,10 +240,10 @@ struct AggregateLibrarySections: View {
                 if index > 0 {
                     Divider().padding(.leading, 60)
                 }
-                Button { openDestination(.playlist(entry.playlist.id)) } label: {
+                Button { open(entry) } label: {
                     HStack(spacing: Theme.Spacing.component) {
                         CachedAsyncImage(url: entry.playlist.coverURL?.resizedImageURL(128))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -232,10 +265,13 @@ struct AggregateLibrarySections: View {
                             .foregroundStyle(.tertiary)
                     }
                     .padding(.horizontal, Theme.Spacing.control)
-                    .frame(height: 48)
+                    .padding(.vertical, 6)
+                    .frame(minHeight: 48)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.interactiveCard)
+                // Plain style: the row must not scale inside its card
+                // (the divider stayed put) or delay the push.
+                .buttonStyle(.plain)
                 .contextMenu { playlistMenu(entry) }
             }
         }
@@ -267,7 +303,7 @@ struct AggregateLibrarySections: View {
                         ProgressView()
                     } else if let error {
                         HStack(spacing: Theme.Spacing.small) {
-                            Text(error).lineLimit(2)
+                            Text(error)
                             Button("重试") { Task { await mode.refresh(force: true) } }
                         }
                     } else {
@@ -276,12 +312,12 @@ struct AggregateLibrarySections: View {
                 }
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 120)
+                .frame(maxWidth: .infinity, minHeight: 56)
             } else {
                 playlistRows(entries)
                 if let error {
                     HStack(spacing: Theme.Spacing.small) {
-                        Text(error).lineLimit(2).foregroundStyle(.secondary)
+                        Text(error).foregroundStyle(.secondary)
                         Button("重试") { Task { await mode.refresh(force: true) } }
                     }
                     .font(Theme.Typography.secondary)
@@ -315,6 +351,14 @@ struct AggregateLibrarySections: View {
 
     // MARK: - Long press
 
+    private func open(_ entry: LibraryPlaylistEntry) {
+        // A double tap must not push the same playlist twice.
+        if let lastOpen, lastOpen.id == entry.id,
+           Date().timeIntervalSince(lastOpen.at) < 0.8 { return }
+        lastOpen = (entry.id, Date())
+        openDestination(.playlist(entry.playlist.id))
+    }
+
     private func isLiked(_ entry: LibraryPlaylistEntry) -> Bool {
         entry.playlist.isLikedSongsList || entry.playlist.id == likedID(of: entry.provider)
     }
@@ -344,7 +388,7 @@ struct AggregateLibrarySections: View {
         Button {
             CoverFlowPlayback.shared.play(.playlist(entry.playlist.id, name: entry.playlist.name))
         } label: { Label("播放", systemImage: "play") }
-        Button { openDestination(.playlist(entry.playlist.id)) } label: {
+        Button { open(entry) } label: {
             Label("打开歌单", systemImage: "music.note.list")
         }
         if canRename(entry) || canDelete(entry) || canUnsubscribe(entry) { Divider() }
@@ -465,7 +509,7 @@ struct AggregateLibrarySections: View {
                     Image(systemName: "plus")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .libraryGlass(in: Circle(), interactive: true)
                 }
                 .modifier(BorderlessMenu())
@@ -499,7 +543,7 @@ struct AggregateLibrarySections: View {
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
-            .frame(height: 36)
+            .frame(height: 44)
             .libraryGlass(in: Capsule())
         }
         .modifier(BorderlessMenu())
@@ -523,7 +567,7 @@ struct AggregateLibrarySections: View {
         }
         .font(Theme.Typography.secondary)
         .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, minHeight: 120)
+        .frame(maxWidth: .infinity, minHeight: 56)
     }
 
     /// A platform that failed to load says so under the grid, keeping the others' lists.
@@ -552,7 +596,7 @@ struct AggregateLibrarySections: View {
         VStack(alignment: .leading, spacing: sectionSpacing) {
             SectionHeader(title: "收藏的专辑", subtitle: "\(collections.albums.count)") { openDestination(.collections) }
                 .padding(.horizontal, inset)
-            HomeCoverShelf(items: Array(collections.albums.prefix(24)), cardWidth: Theme.Layout.cardSize, rows: 1, horizontalInset: inset) { album in
+            HomeCoverShelf(items: Array(collections.albums.prefix(24)), cardWidth: Theme.Layout.cardSize, rows: 1, horizontalInset: max(inset, 16)) { album in
                 Button { openDestination(.album(album.shown.id)) } label: {
                     AlbumWallCard(album: album.shown, providers: album.providers)
                 }
@@ -641,10 +685,12 @@ private struct LibraryPlaylistOrderSheet: View {
     /// The new order, or nil to go back to the default one.
     let onSave: ([LibraryPlaylistEntry]?) -> Void
     @State private var entries: [LibraryPlaylistEntry]
+    private let incoming: [LibraryPlaylistEntry]
     @Environment(\.dismiss) private var dismiss
 
     init(entries: [LibraryPlaylistEntry], showsPlatform: Bool, onSave: @escaping ([LibraryPlaylistEntry]?) -> Void) {
         _entries = State(initialValue: entries)
+        incoming = entries
         self.showsPlatform = showsPlatform
         self.onSave = onSave
     }
@@ -652,11 +698,20 @@ private struct LibraryPlaylistOrderSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                // Grouped by platform, matching the page: dragging across
+                // platforms never took effect there, so it is not offered.
+                ForEach(providersInOrder, id: \.self) { provider in
+                    Section {
+                        ForEach(entries.filter { $0.provider == provider }) { row($0) }
+                            .onMove { move($0, to: $1, within: provider) }
+                    } header: {
+                        Text(provider.name)
+                    }
+                }
                 Section {
-                    ForEach(entries) { row($0) }
-                        .onMove { entries.move(fromOffsets: $0, toOffset: $1) }
-                } footer: {
                     Text("拖动歌单调整在音乐库中的顺序，新歌单会排在最前。")
+                        .font(Theme.Typography.secondary)
+                        .foregroundStyle(.secondary)
                 }
                 Section {
                     Button("恢复默认顺序") {
@@ -669,6 +724,13 @@ private struct LibraryPlaylistOrderSheet: View {
             .environment(\.editMode, .constant(.active))
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .onChange(of: incoming.map(\.id)) { _ in
+                // The library refreshed under the sheet: keep the dragged
+                // order for lists that remain, drop gone ones, append new.
+                let fresh = Dictionary(incoming.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                entries = entries.compactMap { fresh[$0.id] }
+                    + incoming.filter { entry in !entries.contains { $0.id == entry.id } }
+            }
             .navigationTitle("调整歌单顺序")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -685,6 +747,19 @@ private struct LibraryPlaylistOrderSheet: View {
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 520)
         #endif
+    }
+
+    private var providersInOrder: [MusicProvider] {
+        var seen: [MusicProvider] = []
+        for entry in entries where !seen.contains(entry.provider) { seen.append(entry.provider) }
+        return seen
+    }
+
+    private func move(_ source: IndexSet, to destination: Int, within provider: MusicProvider) {
+        var group = entries.filter { $0.provider == provider }
+        group.move(fromOffsets: source, toOffset: destination)
+        var iterator = group.makeIterator()
+        entries = entries.map { $0.provider == provider ? iterator.next()! : $0 }
     }
 
     private func row(_ entry: LibraryPlaylistEntry) -> some View {

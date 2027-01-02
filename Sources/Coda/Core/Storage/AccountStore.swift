@@ -14,6 +14,9 @@ final class AccountStore: ObservableObject {
     @Published var likedAlbums: [AlbumSummary] = []
     @Published var likedArtists: [ArtistSummary] = []
     @Published var isBootstrapped = false
+    /// The shown profile is cached and the platform has not confirmed it
+    /// this launch (or the check failed): it may already be signed out.
+    @Published private(set) var profileMayBeStale = false
 
     var isLoggedIn: Bool { hasAuthCookie && profile != nil }
     /// Identifies the credentials the profile was read with: the platform's
@@ -157,12 +160,14 @@ final class AccountStore: ObservableObject {
         sessionMaintenance = platform.maintainSession { try? MusicAccountManager.shared.rememberCurrent() }
         // The cached account shows at once; the platform's answer replaces it.
         if let cached = platform.cachedAccount() {
+            profileMayBeStale = true
             applyProfile(cached, binding: binding)
             try? MusicAccountManager.shared.rememberCurrent()
         }
         do {
             let refresh = try await platform.refreshAccount()
             guard generation == bootstrapGeneration, binding == currentAuthenticationFingerprint else { return }
+            profileMayBeStale = false
             switch refresh {
             case .unchanged: break
             case .signedOut: applyProfile(nil, binding: binding)
@@ -172,6 +177,7 @@ final class AccountStore: ObservableObject {
                 try? MusicAccountManager.shared.rememberCurrent()
             }
         } catch {
+            profileMayBeStale = profile != nil
             RunLog.warning(.account, "\(provider.name) 账号资料加载失败：\(RunLog.describe(error))")
             return
         }
@@ -397,6 +403,10 @@ final class AccountStore: ObservableObject {
     }
 
     private func signOut(revoking: Bool) async throws {
+        if let avatar = profile?.avatarUrl {
+            let variants = [360, 1024, 1290].compactMap { avatar.resizedImageURL($0) }
+            await ImageCache.shared.evict(variants)
+        }
         try MusicAccountManager.shared.forgetCurrent()
         PlayerService.shared.resetForMusicAccountChange()
         let platform = provider.platform

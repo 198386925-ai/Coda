@@ -5,6 +5,7 @@ struct LibraryAccountEntry: Identifiable, Equatable {
     let provider: MusicProvider
     let nickname: String
     let avatarURL: String?
+    var isStale = false
     var id: MusicProvider { provider }
 }
 
@@ -12,9 +13,32 @@ extension LibraryAccountEntry {
     /// Every signed-in, enabled account, in the user's platform order.
     @MainActor static var enabled: [LibraryAccountEntry] {
         let mode = AggregateMode.shared, account = AccountStore.shared
-        return mode.providers.compactMap { provider in
+        var providers = mode.providers
+        // While the base profile reloads (launch, platform switch) the
+        // saved account stands in, instead of flashing "登录 Yowave".
+        if account.hasAuthCookie, account.profile == nil,
+           mode.isEnabled(account.provider), !providers.contains(account.provider),
+           MusicAccountManager.shared.accounts.contains(where: { $0.provider == account.provider }) {
+            providers.append(account.provider)
+            providers = mode.sorted(providers)
+        }
+        return providers.compactMap { provider in
+            if provider == account.provider, account.profile == nil {
+                guard let saved = MusicAccountManager.shared.accounts
+                    .last(where: { $0.provider == provider }) else { return nil }
+                return LibraryAccountEntry(provider: provider, nickname: saved.nickname,
+                                           avatarURL: saved.avatarURL, isStale: true)
+            }
             if provider == account.provider, let profile = account.profile {
-                return LibraryAccountEntry(provider: provider, nickname: profile.nickname, avatarURL: profile.avatarUrl)
+                // A profile without an avatar/nickname falls back to the
+                // saved account instead of showing a placeholder.
+                let saved = mode.account(of: provider)
+                return LibraryAccountEntry(
+                    provider: provider,
+                    nickname: profile.nickname.trimmingCharacters(in: .whitespaces).isEmpty
+                        ? (saved?.nickname ?? "") : profile.nickname,
+                    avatarURL: profile.avatarUrl.flatMap { $0.isEmpty ? nil : $0 } ?? saved?.avatarURL,
+                    isStale: account.profileMayBeStale)
             }
             guard let item = mode.account(of: provider) else { return nil }
             return LibraryAccountEntry(provider: provider, nickname: item.nickname, avatarURL: item.avatarURL)
@@ -24,6 +48,12 @@ extension LibraryAccountEntry {
 
 /// A shortcut beyond cloud, recents and downloads: a labeled capsule where the
 /// header has room, else an item of its "more" menu.
+extension LibraryAccountEntry {
+    var displayName: String {
+        nickname.trimmingCharacters(in: .whitespaces).isEmpty ? provider.name : nickname
+    }
+}
+
 struct LibraryShortcut: Identifiable {
     let title: String
     let icon: String
@@ -150,7 +180,7 @@ struct LibraryAccountHeader: View {
     @ViewBuilder
     private var nameLine: some View {
         if let first = entries.first {
-            Text(first.nickname)
+            Text(first.displayName)
                 .font(.system(size: 28, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -387,7 +417,7 @@ private struct LibraryAvatarStack: View {
 
     @ViewBuilder
     private func avatar(_ entry: Entry) -> some View {
-        CachedAsyncImage(url: entry.avatarURL.flatMap(URL.init(string:))) { placeholder }
+        CachedAsyncImage(url: entry.avatarURL?.resizedImageURL(288), animated: false, immediate: true) { placeholder }
     }
 
     private var placeholder: some View {

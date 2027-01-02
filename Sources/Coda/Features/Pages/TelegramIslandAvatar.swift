@@ -2,19 +2,22 @@
 import SwiftUI
 import UIKit
 
-/// Telegram's profile avatar collapse into the Dynamic Island.
-/// Numbers follow Telegram-iOS `PeerInfoHeaderNode` / `DynamicIslandBlurNode`;
-/// the liquid neck is a blur + alpha-threshold metaball instead of its Lottie mask.
+/// The profile avatar shrinking toward the Dynamic Island. No black neck
+/// or capsule is drawn: the island's position is an estimate with no
+/// public API, so a drawn neck lands beside the real island whenever the
+/// estimate is off (expanded live activities, Face ID, other models).
+/// The avatar simply shrinks, softens and fades as it reaches the island.
 struct TelegramIslandAvatar: View {
-    static let diameter: CGFloat = 120
-
     /// Top safe area inset on Dynamic Island phones in portrait, else nil.
+    /// Landscape, split view and non-key windows never report an island.
     static var islandInset: CGFloat? {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
-        let inset = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?.safeAreaInsets.top ?? 0
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+              scene.interfaceOrientation.isPortrait,
+              let window = scene.windows.first(where: \.isKeyWindow) ?? scene.windows.first
+        else { return nil }
+        let inset = window.safeAreaInsets.top
         return inset >= 51 ? inset : nil
     }
 
@@ -27,61 +30,42 @@ struct TelegramIslandAvatar: View {
     /// Global minY of the hosting view.
     let hostTop: CGFloat
     let width: CGFloat
+    var diameter: CGFloat = 100
+    var restCentre: CGFloat = 135
+    var reduceMotion = false
     let onTap: () -> Void
 
     private func clamp(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }
 
     var body: some View {
-        // Island: 126 x 37, 11pt from the top (14pt on the 62pt-inset phones).
-        let island = CGRect(x: width / 2 - 63, y: max(11, inset - 48), width: 126, height: 37)
+        // Island centre is roughly 29.5pt from the top on these phones;
+        // the avatar fades out before it would need to match exactly.
+        let islandMidY = max(29.5, inset - 29.5)
         let p = clamp(offset / 120)
-        let f = clamp(offset / 126)
-        let tail = clamp((p - 0.75) / 0.25)
-        let size = Self.diameter * (1 - 0.45 * f) * (1 - 0.5 * tail) * (1 + min(pull, 90) / 450)
-        let y = max(island.midY, 135 - offset + 10 * f + pull * 0.6)
-        let circle = CGRect(x: width / 2 - size / 2, y: y - size / 2, width: size, height: size)
-        let fade = clamp(-0.25 + 1.55 * p)
-        let merging = p > 0.03
+        let size = diameter * (1 - 0.62 * p) * (1 + min(pull, 90) / 450)
+        let y = max(islandMidY, restCentre - offset + 14 * p + pull * 0.6)
         let canvasHeight = inset + 220
 
-        ZStack {
-            if merging {
-                Canvas { context, _ in
-                    context.addFilter(.alphaThreshold(min: 0.5, color: .black))
-                    context.addFilter(.blur(radius: 8))
-                    context.drawLayer { layer in
-                        layer.fill(Path(roundedRect: island, cornerRadius: island.height / 2), with: .color(.black))
-                        // Nothing of the avatar shows above the island.
-                        layer.clip(to: Path(CGRect(x: 0, y: island.midY, width: width, height: canvasHeight)))
-                        layer.fill(Path(ellipseIn: circle), with: .color(.black))
-                    }
-                }
-                .frame(width: width, height: canvasHeight)
-                .allowsHitTesting(false)
+        CachedAsyncImage(url: url, animated: false, immediate: true) {
+            ZStack {
+                Rectangle().fill(Color(.secondarySystemBackground))
+                Image(systemName: "person.fill")
+                    .font(.system(size: diameter * 0.42))
+                    .foregroundStyle(.secondary)
             }
-
-            CachedAsyncImage(url: url) {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable().scaledToFill().foregroundStyle(.secondary)
-            }
-            .frame(width: size, height: size)
-            .blur(radius: 10 * clamp(-0.1 + 1.1 * p))
-            .overlay(Color.black.opacity(fade))
-            .overlay(LinearGradient(colors: [.black.opacity(p), .clear], startPoint: .top, endPoint: .center))
-            .clipShape(Circle())
-            .contentShape(Circle())
-            .onTapGesture(perform: onTap)
-            .allowsHitTesting(p < 0.1)
-            .position(x: width / 2, y: y)
-            .frame(width: width, height: canvasHeight)
-            .mask(alignment: .bottom) {
-                Rectangle().frame(height: canvasHeight - (merging ? island.midY : 0))
-            }
-            .opacity(1 - clamp((p - 0.92) / 0.08))
         }
+        .frame(width: size, height: size)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(Circle())
+        // A little softening late in the travel, never a black overlay:
+        // the face must not turn into a black blob before it arrives.
+        .blur(radius: reduceMotion ? 0 : 4 * clamp((p - 0.55) / 0.45))
+        .opacity(1 - clamp((p - 0.78) / 0.22))
+        .position(x: width / 2, y: y)
         .frame(width: width, height: canvasHeight)
-        // Canvas coordinates are screen coordinates: pin its top to screen y 0.
         .offset(y: -hostTop)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 #endif
