@@ -12,7 +12,8 @@ import UIKit
 /// `fileImporter` on iOS 26+ can leave a script file unselectable, while the
 /// UIKit picker with `.item`, multiple selection (which adds the 打开 button)
 /// and `asCopy` lets any file be picked and read after the picker closes.
-/// Folder picks use multiple selection too, but never `asCopy`.
+/// Folder picks stay single-selection (multiple selection leaves the
+/// picker's 打开 button with nothing selectable) and never use `asCopy`.
 @MainActor
 final class FilePicker: ObservableObject {
     struct Request {
@@ -60,7 +61,9 @@ final class FilePicker: ObservableObject {
         }
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: request.allowedContentTypes,
                                                     asCopy: request.asCopy)
-        picker.allowsMultipleSelection = request.allowsMultipleSelection
+        // A folder can only be confirmed in single-selection mode.
+        picker.allowsMultipleSelection = request.allowedContentTypes == [.folder]
+            ? false : request.allowsMultipleSelection
         let delegate = PickerDelegate { [weak self] urls in
             guard let self else { return }
             self.pickerDelegate = nil

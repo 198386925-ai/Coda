@@ -121,15 +121,10 @@ struct SyncSettingsSection: View {
     }
 
     private func pickDirectory() {
-        // Multiple selection on iOS, as for sources and plugins: re-signed
-        // installs can leave a single-selection picker unresponsive. Never
-        // `asCopy`: sync needs the folder itself, not a copy of it.
-        #if os(iOS)
-        let allowsMultipleSelection = true
-        #else
-        let allowsMultipleSelection = false
-        #endif
-        fileImporter.present([.folder], allowsMultipleSelection: allowsMultipleSelection) { result in
+        // Single selection for a folder: with multiple selection the Files
+        // picker's 打开 button has no selectable item and does nothing.
+        // Never `asCopy`: sync needs the folder itself, not a copy of it.
+        fileImporter.present([.folder], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let directories):
                 guard let directory = directories.first else { return }
