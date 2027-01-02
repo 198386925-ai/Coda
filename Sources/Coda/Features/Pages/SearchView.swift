@@ -352,6 +352,7 @@ struct SearchView: View {
     @State private var searchText: String = ""
     @State private var searchPresented = false
     @State private var searchKeywords: [String] = []
+    @State private var hotRevealed = false
     @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "kumoneSearchHistory") ?? []
     private let autoFocus: Bool
     @FocusState private var searchFocused: Bool
@@ -365,11 +366,25 @@ struct SearchView: View {
         _focusRequested = focusRequested
         _session = StateObject(wrappedValue: SearchSession(query: query))
         _searchText = State(initialValue: query)
+        // The hot list is there the moment the page opens: last load is
+        // cached per platform and shown at once, then refreshed.
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            _searchKeywords = State(initialValue: Self.cachedHotKeywords(
+                provider: MusicProviderContext.shared.current))
+        }
     }
 
     private var selectedSuggestionProvider: MusicProvider {
         if case .platform(let provider) = session.scope { return provider }
         return MusicProviderContext.shared.current
+    }
+
+    private static func hotCacheKey(provider: MusicProvider) -> String {
+        "hotKeywords.\(provider.rawValue)"
+    }
+
+    private static func cachedHotKeywords(provider: MusicProvider) -> [String] {
+        UserDefaults.standard.stringArray(forKey: hotCacheKey(provider: provider)) ?? []
     }
 
     var body: some View {
@@ -399,15 +414,29 @@ struct SearchView: View {
         .onChange(of: mode.searchProviders) { session.platformsChanged(to: $0) }
         .onChange(of: session.scope) { _ in session.scopeChanged() }
         .task(id: "\(selectedSuggestionProvider.rawValue):keywords:\(searchText)") {
-            searchKeywords = []
             let provider = selectedSuggestionProvider
             let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if keyword.isEmpty {
+                // Show the cached hot list immediately; never blank it
+                // while the refresh is in flight.
+                let cached = Self.cachedHotKeywords(provider: provider)
+                if !cached.isEmpty { searchKeywords = cached }
+            } else {
+                searchKeywords = []
+            }
             guard provider.supports(.searchSuggestions) else { return }
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                // Only typing suggestions wait; the hot list loads at once.
+                if !keyword.isEmpty {
+                    try await Task.sleep(for: .milliseconds(250))
+                }
                 let items = try await SearchKeywords.load(provider: provider, keyword: keyword, limit: keyword.isEmpty ? 20 : 8)
                 guard !Task.isCancelled, keyword == searchText.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-                searchKeywords = Array(NSOrderedSet(array: items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != keyword }).array as? [String] ?? []).prefix(keyword.isEmpty ? 20 : 8).map { $0 }
+                let loaded = Array(NSOrderedSet(array: items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && $0 != keyword }).array as? [String] ?? []).prefix(keyword.isEmpty ? 20 : 8).map { $0 }
+                if keyword.isEmpty, !loaded.isEmpty {
+                    UserDefaults.standard.set(loaded, forKey: Self.hotCacheKey(provider: provider))
+                }
+                withAnimation(.easeOut(duration: 0.3)) { searchKeywords = loaded }
             } catch { }
         }
     }
@@ -647,9 +676,20 @@ struct SearchView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressable)
+                        // Rows fade in one by one instead of the whole
+                        // list flashing in at once.
+                        .opacity(hotRevealed ? 1 : 0)
+                        .offset(y: hotRevealed ? 0 : 8)
+                        .animation(.easeOut(duration: 0.35).delay(Double(index) * 0.045),
+                                   value: hotRevealed)
                     }
                 }
                 .padding(.horizontal, 24)
+                .onAppear {
+                    if !hotRevealed {
+                        DispatchQueue.main.async { hotRevealed = true }
+                    }
+                }
             }
             if history.isEmpty && searchKeywords.isEmpty {
             VStack(spacing: 16) {

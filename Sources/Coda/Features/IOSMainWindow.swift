@@ -1137,6 +1137,13 @@ public struct IOSMainWindow: View {
         // A tap on the bar goes through `tabSelection`, so it still pushes the pages;
         // changes made from code (the landscape bar, Cover Flow) are mirrored back.
         .onChange(of: nativeTab) { tab in
+            // On a playlist page the bar's search button searches that
+            // playlist in place; it must not jump to the search tab.
+            if tab == .find, selectedTab != .find, currentPageIsPlaylist {
+                nativeTab = selectedTab
+                DispatchQueue.main.async { PlaylistBottomSearch.shared.requestSearch() }
+                return
+            }
             if tab != selectedTab { tabSelection.wrappedValue = tab }
         }
         .onChange(of: selectedTab) { tab in
@@ -1233,9 +1240,22 @@ public struct IOSMainWindow: View {
     // MARK: - Pushing pages
 
     /// The tab bars select through here, so every switch pushes left or right.
+    /// The page on show is a playlist, so the bottom search button
+    /// belongs to it rather than to the search tab.
+    private var currentPageIsPlaylist: Bool {
+        switch binding(for: selectedTab).wrappedValue.last {
+        case .playlist, .radarPlaylist, .sidebar(.likedSongs): return true
+        default: return false
+        }
+    }
+
     private var tabSelection: Binding<IOSTab> {
         Binding(get: { selectedTab }, set: { tab in
             guard tab != selectedTab else { return }
+            if tab == .find, currentPageIsPlaylist {
+                PlaylistBottomSearch.shared.requestSearch()
+                return
+            }
             // Native tab taps have already swapped the pages by now; the push still runs.
             slide(forward: Self.order(of: tab) > Self.order(of: selectedTab), tapped: true) { selectedTab = tab }
         })
@@ -1309,6 +1329,10 @@ public struct IOSMainWindow: View {
     private func applyShortcut(_ shortcut: LandscapeShortcut) {
         switch shortcut {
         case .tab(let tab):
+            if tab == .find, selectedTab != .find, currentPageIsPlaylist {
+                PlaylistBottomSearch.shared.requestSearch()
+                return
+            }
             if tab == .library || selectedTab == tab { popToRoot(tab) }
             selectedTab = tab
         case .library(let destination):

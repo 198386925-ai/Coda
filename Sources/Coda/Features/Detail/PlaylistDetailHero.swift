@@ -16,6 +16,8 @@ struct PlaylistHeader<Actions: View>: View {
     let metadataText: String
     @Binding var filter: String
     @Binding var searchFocused: Bool
+    /// Playlists search from the bottom bar instead of a field up top.
+    var showsSearchBar = true
     var searchPlaceholder: String = String(localized: "在歌单中搜索")
     var isLoading = false
     @ViewBuilder var actions: () -> Actions
@@ -45,13 +47,15 @@ struct PlaylistHeader<Actions: View>: View {
                                          isLoading: isLoading, actions: actions)
                 } else {
                     VStack(spacing: 0) {
-                        // Search is static page chrome. Keep its actual geometry rather
-                        // than presenting it as the first, cover-like skeleton block.
-                        PlaylistSearchBar(text: $filter, isFocused: $searchFocused,
-                                              placeholder: searchPlaceholder)
-                            .disabled(isLoading)
-                        .padding(.horizontal, phoneLayout.contentInset)
-                        .padding(.top, Theme.Spacing.small)
+                        if showsSearchBar {
+                            // Search is static page chrome. Keep its actual geometry rather
+                            // than presenting it as the first, cover-like skeleton block.
+                            PlaylistSearchBar(text: $filter, isFocused: $searchFocused,
+                                                  placeholder: searchPlaceholder)
+                                .disabled(isLoading)
+                            .padding(.horizontal, phoneLayout.contentInset)
+                            .padding(.top, Theme.Spacing.small)
+                        }
 
                         PlaylistDetailHero(artworkURL: artworkURL, title: title,
                                                subtitle: subtitle, avatarURL: avatarURL,

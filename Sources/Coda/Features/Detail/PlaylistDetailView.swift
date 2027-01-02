@@ -1,5 +1,41 @@
 import SwiftUI
 
+/// The bottom bar's search button, while a playlist page is showing,
+/// searches that playlist in place instead of jumping to the search tab.
+/// The page registers itself here; the tab bar asks before switching.
+@MainActor
+final class PlaylistBottomSearch: ObservableObject {
+    static let shared = PlaylistBottomSearch()
+    @Published private(set) var activeID: Int?
+    @Published private(set) var request = 0
+
+    func activate(id: Int) { activeID = id }
+    func deactivate(id: Int) { if activeID == id { activeID = nil } }
+    func requestSearch() { request += 1 }
+}
+
+/// System search field for the playlist page: on iOS 26 it lives in the
+/// bottom bar, presented by the bar's search button or by the tab bar
+/// intercept above. Filters the current page, never leaves it.
+private struct PlaylistBottomSearchField: ViewModifier {
+    @Binding var text: String
+    @Binding var presented: Bool
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if enabled, #available(iOS 17.0, *) {
+            content.searchable(text: $text, isPresented: $presented,
+                               prompt: Text("在歌单中搜索"))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 struct PlaylistSearchActionKey: LayoutValueKey {
     static let defaultValue = false
 }
@@ -65,6 +101,7 @@ struct PlaylistDetailView: View {
     @State private var playlistName = ""
     @Environment(\.dismiss) private var dismiss
     @State private var searchFocused = false
+    @ObservedObject private var bottomSearch = PlaylistBottomSearch.shared
     #if os(iOS)
     @State private var showSearch = false
     #endif
@@ -134,6 +171,16 @@ struct PlaylistDetailView: View {
     var body: some View {
         ScrollViewReader { proxy in
             onlineContent
+                #if os(iOS)
+                .modifier(PlaylistBottomSearchField(text: $model.filter,
+                                                    presented: $showSearch,
+                                                    enabled: phoneLayout.isEnabled))
+                .onAppear { bottomSearch.activate(id: playlistID) }
+                .onDisappear { bottomSearch.deactivate(id: playlistID) }
+                .onChange(of: bottomSearch.request) { _ in
+                    if bottomSearch.activeID == playlistID { showSearch = true }
+                }
+                #endif
                 .panelRefresh(key: "playlist:\(playlistID):\(account.libraryRevision):\(downloads.network.isKnown):\(downloads.network.connected)") {
                     await loadPlaylist(force: $0)
                 }
@@ -326,7 +373,8 @@ struct PlaylistDetailView: View {
             metadataText: detail.playCount > 0
                 ? String(localized: "\(detail.trackCount) 首歌曲 · \(Formatters.playCount(detail.playCount)) 次播放")
                 : String(localized: "\(detail.trackCount) 首歌曲"),
-            filter: $model.filter, searchFocused: $searchFocused
+            filter: $model.filter, searchFocused: $searchFocused,
+            showsSearchBar: !phoneLayout.isEnabled
         ) {
             detailActions(detail)
         }
