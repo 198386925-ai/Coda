@@ -2,9 +2,9 @@
 import SwiftUI
 import UIKit
 
-/// Telegram-iOS profile screen. Scroll sequence: big cover first, scrolling
-/// up shrinks it into the centred round avatar, scrolling further sucks the
-/// avatar into the Dynamic Island and locks the name into the bar.
+/// Telegram-iOS profile screen: rests on the centred round avatar, pull down
+/// springs it into the full-width cover, scroll up springs it back and then
+/// sucks the avatar into the Dynamic Island, locking the name into the bar.
 struct TelegramProfilePage<Footer: View>: View {
     let entries: [LibraryAccountEntry]
     let rows: [[TelegramRow]]
@@ -14,6 +14,7 @@ struct TelegramProfilePage<Footer: View>: View {
 
     @State private var scroll: CGFloat = 0
     @State private var nameWidth: CGFloat = 0
+    @State private var expanded = false
 
     private var url: URL? { entries.first?.avatarURL.flatMap(URL.init(string:)) }
 
@@ -28,7 +29,7 @@ struct TelegramProfilePage<Footer: View>: View {
             ScrollView {
                 VStack(spacing: 0) {
                     header(inset: inset, width: width)
-                        .frame(width: width, height: url == nil ? 300 : width, alignment: .top)
+                        .frame(width: width, height: expanded ? width : 300, alignment: .top)
                         // Pinned to the top of the screen.
                         .offset(y: scroll)
                         .zIndex(1)
@@ -39,6 +40,8 @@ struct TelegramProfilePage<Footer: View>: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
+                    // Enough room to collapse the header even with little content.
+                    .frame(minHeight: max(outer.size.height + inset - 140, 0), alignment: .top)
                 }
                 .background(GeometryReader { geo in
                     Color.clear.preference(key: TelegramScrollKey.self,
@@ -46,31 +49,43 @@ struct TelegramProfilePage<Footer: View>: View {
                 })
             }
             .coordinateSpace(name: "telegram")
-            .onPreferenceChange(TelegramScrollKey.self) { scroll = $0 }
+            .onPreferenceChange(TelegramScrollKey.self) { value in
+                scroll = value
+                if value < -40, !expanded, url != nil {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    setExpanded(true)
+                } else if value > 20, expanded {
+                    setExpanded(false)
+                }
+            }
+            .modifier(TelegramSnapping(enabled: !expanded))
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    private func setExpanded(_ value: Bool) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.84)) { expanded = value }
+    }
+
     private func header(inset: CGFloat, width: CGFloat) -> some View {
         let up = max(scroll, 0)
         let pull = max(-scroll, 0)
         let bar = inset + 44
-        // Cover (full width square) shrinks to the round-avatar header.
-        let coverTravel = max(width - 300, 80)
-        let cover = url == nil ? 0 : clamp(1 - up / coverTravel)
-        let suck = max(up - coverTravel, 0)
-        let height = max(bar, (url == nil ? 300 : width) - up + pull)
+        let cover: CGFloat = expanded ? 1 : 0
+        let suck = expanded ? 0 : up
+        let height = max(bar, expanded ? width - scroll : 300 - up + pull)
         let shrink = clamp((suck - 80) / 46)
-        // Round avatar: diameter 120, top 75 (centre 135), as measured.
-        let avatarSize = lerp(120, width, cover)
-        let avatarHeight = lerp(120, height, cover)
-        let avatarY = lerp(135, height / 2, cover)
-        let nameY = max(inset + 16, lerp(222, height - 46, cover) - suck)
-        let subtitleY = lerp(250, height - 21, cover) - suck
+        // Round avatar: diameter 120, centre 135, as measured.
+        let round = 120 * (1 + min(pull, 90) / 450)
+        let avatarSize = expanded ? width : round
+        let avatarHeight = expanded ? height : round
+        let avatarY = expanded ? height / 2 : 135 - up + pull * 0.6
+        let nameY = expanded ? height - 46 : max(inset + 16, 222 - up + pull * 0.6)
+        let subtitleY = expanded ? height - 21 : 250 - up + pull * 0.6
         let island = TelegramIslandAvatar.islandInset
-        let sucking = cover == 0 && suck > 3 && island != nil
+        let sucking = !expanded && suck > 3 && island != nil
         let fade = island == nil ? 1 - clamp(suck / 60) : 1
         // Name sits bottom-left on the cover, centred under the round avatar.
         let nameX = lerp(width / 2, 16 + nameWidth / 2, cover)
@@ -93,7 +108,9 @@ struct TelegramProfilePage<Footer: View>: View {
                                    startPoint: .top, endPoint: .bottom)
                         .opacity(cover)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: lerp(60, 0, cover), style: .circular))
+                .clipShape(RoundedRectangle(cornerRadius: expanded ? 0 : round / 2, style: .circular))
+                .contentShape(Rectangle())
+                .onTapGesture { if url != nil { setExpanded(!expanded) } }
                 .position(x: width / 2, y: avatarY)
                 .frame(height: height)
                 .opacity(fade)
@@ -141,7 +158,7 @@ struct TelegramProfilePage<Footer: View>: View {
                     .frame(width: 52, height: 52)
                     .compatGlass(interactive: true, in: Circle())
             }
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(expanded ? Color.white : Theme.accent)
             .accessibilityLabel("设置")
             .position(x: width - 16 - 26, y: 86)
         }
@@ -189,6 +206,29 @@ struct TelegramRow: Identifiable {
     var disabled = false
     let action: () -> Void
     var id: String { title }
+}
+
+/// Never rest half-collapsed: settle on the avatar or on the locked bar.
+private struct TelegramSnapping: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.scrollTargetBehavior(Behavior(enabled: enabled))
+        } else {
+            content
+        }
+    }
+
+    @available(iOS 17, *)
+    private struct Behavior: ScrollTargetBehavior {
+        let enabled: Bool
+
+        func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+            let y = target.rect.minY
+            if enabled, y > 0, y < 160 { target.rect.origin.y = y < 70 ? 0 : 160 }
+        }
+    }
 }
 
 private struct TelegramScrollKey: PreferenceKey {

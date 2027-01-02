@@ -34,6 +34,9 @@ struct AboutSections: View {
                              detail: info.repository, url: url)
             }
 
+            AboutLinkRow(title: "交流群", systemImage: "paperplane",
+                         detail: "t.me/YouHub91", url: URL(string: "https://t.me/YouHub91")!)
+
             NavigationLink(value: Destination.settings(.licenses)) {
                 Label("开源许可与致谢", systemImage: "doc.text")
             }
